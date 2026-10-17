@@ -1,0 +1,5 @@
+{
+  "_comment": "复制为 settings.json 后生效。converter 留空 = 用本目录自带的 ioc2kicad.py；extra_args 为每次更新附加的命令行参数。",
+  "converter": "",
+  "extra_args": []
+}

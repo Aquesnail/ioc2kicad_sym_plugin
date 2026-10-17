@@ -1,0 +1,30 @@
+{
+    "$schema": "https://go.kicad.org/api/schemas/v1",
+    "identifier": "com.projects.ioc2kicad",
+    "name": "CubeMX Symbol Updater",
+    "description": "Regenerates this project's KiCad symbol library from its STM32CubeMX .ioc file, so pin names and electrical types track the CubeMX configuration. After running, use Tools > Update Symbols from Library to refresh placed symbols.",
+    "runtime": {
+        "type": "python",
+        "min_version": "3.10"
+    },
+    "actions": [
+        {
+            "identifier": "update-symbol-library",
+            "name": "Update symbol library from CubeMX",
+            "description": "Reads the linked .ioc, regenerates the project's symbol library (same symbol name, so placed symbols keep their lib_id), and prints a change summary.",
+            "show-button": true,
+            "scopes": [
+                "pcb"
+            ],
+            "entrypoint": "ioc2kicad_action.py",
+            "icons-light": [
+                "icons/icon_24.png",
+                "icons/icon_48.png"
+            ],
+            "icons-dark": [
+                "icons/icon_24.png",
+                "icons/icon_48.png"
+            ]
+        }
+    ]
+}

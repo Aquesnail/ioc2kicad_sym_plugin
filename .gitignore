@@ -1,0 +1,9 @@
+# 本机专用配置，不入库
+settings.json
+
+# Python 缓存
+__pycache__/
+*.py[cod]
+
+# 日志
+*.log

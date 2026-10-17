@@ -1,1 +1,118 @@
 # ioc2kicad_sym_plugin
+
+**在 KiCad 里一键把 STM32CubeMX 的引脚配置同步到原理图符号。**
+A KiCad plugin that regenerates an STM32 schematic symbol from a CubeMX `.ioc` file,
+so pin names and electrical types stay in sync with the CubeMX configuration.
+
+---
+
+## 它解决什么问题
+
+用 CubeMX 配好 STM32 之后，KiCad 里那颗官方 MCU 符号的引脚名还是 `PA0`、`PB13`……
+你在 `.ioc` 里选的 `ADC1_IN1`、`SPI2_SCK`、`SYS_JTMS-SWDIO` 全得手工一格格敲进去，
+还得对着引脚号数，错一个就要查半天。大封装（100 脚、256 球）尤其痛苦。
+
+这个插件把这一步自动化：
+
+- 读工程的 `.ioc`，按**封装引脚号**对齐 CubeMX 器件库和 KiCad 官方符号；
+- 重新生成工程内的符号库：引脚名带上你分配的功能、电气类型按实际用法设置；
+- **完整保留** KiCad 原有的 alternate functions（右键仍能选其它功能）；
+- 符号名 / 文件名不变，所以原理图里已放置符号的 `lib_id` 不受影响。
+
+## 安装
+
+1. 克隆到 KiCad 的用户插件目录：
+
+   ```powershell
+   git clone https://github.com/Aquesnail/ioc2kicad_sym_plugin.git `
+       "$env:USERPROFILE\Documents\KiCad\10.0\plugins\ioc2kicad"
+   ```
+
+2. 确认 KiCad 已启用 IPC API：**首选项 → 插件 → 启用 IPC API 服务器**。
+
+3. **重启 KiCad**（插件列表只在启动时加载）。首次启动时 KiCad 会为插件建独立
+   Python 环境并按 `requirements.txt` 安装 `kicad-python`，需要联网，可能要等一会儿。
+
+## 使用
+
+1. 打开 PCB 编辑器 → 工具栏会出现一个芯片图标按钮
+   （也可以在 **首选项 → 插件** 里找到本插件的动作）；
+2. 点它。它会自动识别当前工程，重新生成工程里的符号库，并在消息里列出**变更摘要**；
+3. 切到原理图编辑器 → **[工具] → [从库更新符号]** → 勾选对应库 → 更新。
+   位置、连线、网络标签都会保留。
+
+第 3 步是 KiCad 自带功能。插件只写符号库文件，**不碰 `.kicad_sch`**——避免和正在
+编辑的文档打架。
+
+## 为什么按钮在 PCB 编辑器里？
+
+这是 KiCad 的硬限制，不是偷懒。官方文档原文：
+
+> KiCad 9 and 10 only support IPC API plugins in the PCB Editor.
+> KiCad 11 adds support for plugins in the Schematic Editor.
+
+原理图编辑器在 KiCad 9/10 里没有任何插件接口（Python 绑定也只有 `pcbnew`）。
+本插件干的活（读 `.ioc` → 写 `.kicad_sym`）不需要原理图 API，所以限制不影响功能，
+只是"入口"被放在 PCB 编辑器。
+
+等 KiCad 11 发布后，把 `plugin.json` 里 action 的 `scopes` 加上 `"schematic"`，
+按钮就会同时出现在原理图编辑器里。
+
+## 配置（可选）
+
+需要改行为时，在本目录放一个 `settings.json`（可参考 `settings.example.json`）：
+
+```json
+{
+  "converter": "",
+  "extra_args": []
+}
+```
+
+| 字段 | 说明 |
+|---|---|
+| `converter` | 留空则用本目录自带的 `ioc2kicad.py`。指向别处可以换成你自己的引擎副本（开发用） |
+| `extra_args` | 每次更新附加的命令行参数，例如 `["--strip-pin-suffix"]` |
+
+一般**不用配**：上次生成用的开关已经记录在符号库的 `CubeMX_Options` 属性里，会自动沿用。
+
+> `settings.json` 里可能含本机专用路径，所以它在 `.gitignore` 里，不会被提交。
+
+## 前提条件
+
+符号库里要已经存在**由本引擎生成过**的符号（带 `CubeMX_Source` 属性）。第一次生成请用
+命令行（见 [ENGINE.md](ENGINE.md)）：
+
+```powershell
+python ioc2kicad.py --ioc "<你的工程>.ioc" --out "<工程>\libs\project" --preview
+```
+
+之后在工程的 `sym-lib-table` 里登记好，插件就能持续增量更新它了。
+
+## 排错
+
+| 现象 | 处理 |
+|---|---|
+| 按钮不出现 | ① KiCad 是否已重启；② 看 `%LOCALAPPDATA%\KiCad\10.0\python-environments\com.projects.ioc2kicad\` 是否生成；③ 首选项 → 插件 里右键 → **Recreate Plugin Environment** |
+| "拿不到当前工程" | 请在 **PCB 编辑器** 里点（原理图编辑器没有插件接口） |
+| 想改 `.ioc` 路径 / 重新指定 | 用命令行 `--update-project <工程> --ioc <新路径>` 跑一次，插件之后会沿用 |
+| 想看完整输出 | 每次运行都会追加日志到 `%TEMP%\ioc2kicad_plugin.log` |
+| 调试 | 设环境变量 `IOC2KICAD_PROJECT=<工程目录>` 可绕过 IPC 直接指定工程 |
+
+## 引擎说明
+
+`ioc2kicad.py` 是纯标准库脚本，也可以脱离插件单独使用（首次生成、干跑预览、差异对比等）。
+详细用法见 [ENGINE.md](ENGINE.md)。
+
+## 已知限制
+
+- **一个工程一个符号**：符号名带工程名，同一颗 MCU 用在两个工程里会生成两个符号。
+  这是"`.ioc` 是唯一真相来源"的代价。
+- **引脚名变长会加宽符号体并移动侧边引脚**。若原理图已经连了线，更新后需要检查
+  这些引脚上的导线是否还连着。
+- 来源 `.ioc` 只认库里记录的绝对路径或你显式指定的路径，**不会猜**（猜错来源会静默
+  用错的引脚配置重写符号，比直接报错危险得多）。
+
+## License
+
+尚未添加。若要公开分发，建议补一个（例如 MIT）。
