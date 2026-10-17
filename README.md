@@ -110,11 +110,16 @@ python ioc2kicad.py --ioc "<你的工程>.ioc" --out "<工程>\libs\project" --p
 
 | 现象 | 处理 |
 |---|---|
-| 按钮不出现 | ① KiCad 是否已重启；② 看 `%LOCALAPPDATA%\KiCad\10.0\python-environments\com.projects.ioc2kicad\` 是否生成；③ 首选项 → 插件 里右键 → **Recreate Plugin Environment** |
+| 按钮不出现 | 先**等 30~60 秒**：首次加载时 KiCad 会在后台为插件创建 Python 环境并安装 `kicad-python`，**环境装好之前工具栏不会有按钮**。装依赖要联网，慢是正常的。等完还不出现再往下查。 |
+| 等很久仍不出现 | ① KiCad 是否已重启；② `%LOCALAPPDATA%\KiCad\10.0\python-environments\com.projects.ioc2kicad\` 是否生成；③ 看里面 `Lib\site-packages` 有没有 `kipy`；④ 首选项 → 插件 里右键 → **Recreate Plugin Environment** |
+| 装完却什么都找不到 | 检查 `Documents\KiCad\<版本>\3rdparty\plugins\com_projects_ioc2kicad\` 是否有文件。若为空，说明 PCM 包结构不对（见上方「发布 / 更新流程」的警告）。 |
 | "拿不到当前工程" | 请在 **PCB 编辑器** 里点（原理图编辑器没有插件接口） |
 | 想改 `.ioc` 路径 / 重新指定 | 用命令行 `--update-project <工程> --ioc <新路径>` 跑一次，插件之后会沿用 |
 | 想看完整输出 | 每次运行都会追加日志到 `%TEMP%\ioc2kicad_plugin.log` |
 | 调试 | 设环境变量 `IOC2KICAD_PROJECT=<工程目录>` 可绕过 IPC 直接指定工程 |
+
+> 排查时别去看 `%APPDATA%\kicad\<版本>\pcbnew.json` 里的 `plugins.actions`：那个键是给
+> SWIG 老式插件用的，IPC 插件不会登记在那里，恒为 `[]`，看了会误判。
 
 ## 引擎说明
 
