@@ -1,5 +1,30 @@
 {
-  "_comment": "复制为 settings.json 后生效。converter 留空 = 用本目录自带的 ioc2kicad.py；extra_args 为每次更新附加的命令行参数。",
+  "_comment": "复制为 settings.json 后生效。三个字段都可以不填：全不填 = 用 KiCad 当前工程 + 自动识别唯一那个由本工具生成的符号库。",
+  "_project": "KiCad 工程目录（含 .kicad_pro 的那一层）。留空则通过 IPC 问 KiCad 当前工程。",
+  "project": "",
+  "_targets": "一个工程里有多颗 MCU 时用。每项 = 要同步的一个符号；多 MCU 时 lib 必须填，否则引擎无法判断哪个库对应哪个 .ioc。",
+  "targets": [],
+  "_targets_example": [
+    {
+      "name": "主控 G474",
+      "ioc": "D:\\my_project\\Software\\Main.ioc",
+      "lib": "main_mcu"
+    },
+    {
+      "name": "从机 G431",
+      "ioc": "D:\\my_project\\Slave\\Slave.ioc",
+      "lib": "slave_mcu",
+      "extra_args": []
+    },
+    {
+      "name": "暂时不更新的那颗",
+      "ioc": "D:\\my_project\\Aux\\Aux.ioc",
+      "lib": "aux_mcu",
+      "enabled": false
+    }
+  ],
+  "_converter": "转换脚本路径。留空 = 用插件目录里自带的 ioc2kicad.py。",
   "converter": "",
+  "_extra_args": "每个目标都会附加的参数，例如 [\"--dry-run\"] 或 [\"--strip-pin-suffix\"]。",
   "extra_args": []
 }

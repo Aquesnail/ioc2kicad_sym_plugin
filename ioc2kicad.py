@@ -499,7 +499,7 @@ def locate_kicad_lib(family: str, explicit: str | None) -> Path:
 
 
 def load_kicad_symbol(lib_path: Path, symbol_name: str, new_name: str) -> KicadSymbol:
-    text = lib_path.read_text(encoding="utf-8", errors="strict")
+    text = lib_path.read_text(encoding="utf-8-sig", errors="strict")
 
     m = re.search(r"\(version\s+(\d+)\)", text)
     lib_version = m.group(1) if m else "20211014"
@@ -846,7 +846,7 @@ def convert(args) -> int:
     assignments = ioc.pin_assignments()
     extra_rules = []
     if args.rules and Path(args.rules).is_file():
-        raw = json.loads(Path(args.rules).read_text(encoding="utf-8"))
+        raw = json.loads(Path(args.rules).read_text(encoding="utf-8-sig"))
         extra_rules = [(r["pattern"], r["type"]) for r in raw.get("rules", [])]
         print("      附加规则    : %s" % args.rules)
 
@@ -979,7 +979,7 @@ def convert(args) -> int:
     # ---- 与已有库比对：变更摘要 + 幂等 ----
     old_fp = getattr(args, "diff_only_old", None)
     if old_fp is None and lib_out.is_file():
-        old_fp = symbol_fingerprint(lib_out.read_text(encoding="utf-8", errors="replace"))
+        old_fp = symbol_fingerprint(lib_out.read_text(encoding="utf-8-sig", errors="replace"))
     new_fp = symbol_fingerprint(text)
     if old_fp is not None and new_fp is not None:
         d = diff_fingerprints(old_fp, new_fp)
@@ -1384,7 +1384,7 @@ def read_lib_table(table_path: Path, project_dir: Path) -> list[tuple[str, Path]
     """解析 sym-lib-table → [(库名, 库文件路径)]"""
     if not table_path.is_file():
         return []
-    tree = parse_sexpr(table_path.read_text(encoding="utf-8"))
+    tree = parse_sexpr(table_path.read_text(encoding="utf-8-sig"))
     out: list[tuple[str, Path]] = []
     for lib in children(tree, "lib"):
         name_node = child(lib, "name")
@@ -1512,7 +1512,7 @@ def update_project(args) -> int:
     for name, libfile in entries:
         if not libfile.is_file():
             continue
-        fp = symbol_fingerprint(libfile.read_text(encoding="utf-8", errors="replace"))
+        fp = symbol_fingerprint(libfile.read_text(encoding="utf-8-sig", errors="replace"))
         if fp is None:
             continue
         is_ours = "CubeMX_Project" in fp["props"]

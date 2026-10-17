@@ -77,23 +77,69 @@ git clone https://github.com/Aquesnail/ioc2kicad_sym_plugin.git `
 
 ## 配置（可选）
 
-需要改行为时，在本目录放一个 `settings.json`（可参考 `settings.example.json`）：
+需要改行为时，在本目录放一个 `settings.json`（可参考 `settings.example.json`）。
+
+**三档粒度，从粗到细：**
+
+| 配置 | 工程目录从哪来 | 适用场景 |
+|---|---|---|
+| 什么都不配 | IPC 问 KiCad 当前工程 | 一个工程一颗 MCU（最常见） |
+| 只配 `project` | settings.json | 不依赖当前打开的是哪个工程 |
+| 配 `targets` | settings.json 或每个 target 自己的 `project` | **一个工程多颗 MCU** |
 
 ```json
 {
   "converter": "",
+  "project": "",
+  "targets": [],
   "extra_args": []
 }
 ```
 
 | 字段 | 说明 |
 |---|---|
-| `converter` | 留空则用本目录自带的 `ioc2kicad.py`。指向别处可以换成你自己的引擎副本（开发用） |
-| `extra_args` | 每次更新附加的命令行参数，例如 `["--strip-pin-suffix"]` |
+| `converter` | 留空 = 用本目录自带的 `ioc2kicad.py`。指向别处可换成你自己的引擎副本（开发用） |
+| `project` | KiCad 工程目录（含 `.kicad_pro` 的那一层）。**留空则走 IPC 自动取当前工程** |
+| `targets` | 要同步的符号列表，见下。留空 = 自动识别唯一那个由本工具生成的库 |
+| `extra_args` | 每个目标都会附加的引擎参数，例如 `["--dry-run"]`、`["--strip-pin-suffix"]` |
 
-一般**不用配**：上次生成用的开关已经记录在符号库的 `CubeMX_Options` 属性里，会自动沿用。
+### 一个工程多颗 MCU
 
-> `settings.json` 里可能含本机专用路径，所以它在 `.gitignore` 里，不会被提交。
+这是 `targets` 存在的理由。多 MCU 时**「哪颗 MCU 对应哪个库」无从自动推断**——
+工程里会有多个由本工具生成的符号库，引擎只能报错要求指定。用 `targets` 把它写明：
+
+```json
+{
+  "project": "D:\\my_project\\Hardware\\MainBoard",
+  "targets": [
+    { "name": "主控 G474",  "lib": "main_mcu" },
+    { "name": "从机 G431",  "lib": "slave_mcu",
+      "ioc": "D:\\my_project\\Slave\\Slave.ioc" },
+    { "name": "辅助颗",     "lib": "aux_mcu", "enabled": false }
+  ]
+}
+```
+
+每个 target 的字段：
+
+| 字段 | 必填 | 说明 |
+|---|---|---|
+| `lib` | 多 MCU 时必填 | `sym-lib-table` 里的**库名**，据此定位到库文件 |
+| `ioc` | 否 | 省略则用库里记录的 `CubeMX_Source`（推荐，少写一项） |
+| `name` | 否 | 显示名，只影响输出 |
+| `symbol_name` | 否 | 覆盖符号名（一般不用） |
+| `project` | 否 | 该目标单独的工程目录（跨工程时用） |
+| `extra_args` | 否 | 该目标独有参数，叠加在全局 `extra_args` 之后 |
+| `enabled` | 否 | `false` 则跳过该目标 |
+
+行为：
+
+- **逐个执行**，一个目标失败不影响其它目标继续；
+- 最后打印汇总，每个目标标 ✓/✗；**只要有失败的，插件退出码就是 1**；
+- 失败的报错原文会完整显示（例如库名写错时会列出当前工程里所有可用的库名）。
+
+> `settings.json` 可能含本机专用路径，所以它在 `.gitignore` 里，不会被提交。
+> 配置里的路径支持 `%ENVVAR%` 展开和 `~`。
 
 ## 前提条件
 
