@@ -21,16 +21,33 @@ so pin names and electrical types stay in sync with the CubeMX configuration.
 
 ## 安装
 
-1. 克隆到 KiCad 的用户插件目录：
+### 方式一：KiCad 插件与内容管理器（PCM，推荐）
 
-   ```powershell
-   git clone https://github.com/Aquesnail/ioc2kicad_sym_plugin.git `
-       "$env:USERPROFILE\Documents\KiCad\10.0\plugins\ioc2kicad"
+1. KiCad 主界面 → **插件与内容管理器**（Plugin and Content Manager）；
+2. 打开 **管理仓库 / Manage repositories** → **添加**，粘贴这个地址：
+
+   ```
+   https://raw.githubusercontent.com/Aquesnail/ioc2kicad_sym_plugin/main/pcm/repository.json
    ```
 
-2. 确认 KiCad 已启用 IPC API：**首选项 → 插件 → 启用 IPC API 服务器**。
+3. 回到列表，在「插件」页找到 **CubeMX Symbol Updater** → **安装**。
 
-3. **重启 KiCad**（插件列表只在启动时加载）。首次启动时 KiCad 会为插件建独立
+PCM 会自动解压到 `Documents\KiCad\<版本>\3rdparty\plugins\` 并处理依赖。
+
+> 仓库索引在 [`pcm/repository.json`](pcm/repository.json)，
+> 由 [`tools/build_pcm.py`](tools/build_pcm.py) 生成，别手改。
+
+### 方式二：直接克隆（适合想改代码的人）
+
+```powershell
+git clone https://github.com/Aquesnail/ioc2kicad_sym_plugin.git `
+    "$env:USERPROFILE\Documents\KiCad\10.0\plugins\ioc2kicad"
+```
+
+### 两种方式共同的后继步骤
+
+1. 确认 KiCad 已启用 IPC API：**首选项 → 插件 → 启用 IPC API 服务器**。
+2. **重启 KiCad**（插件列表只在启动时加载）。首次启动时 KiCad 会为插件建独立
    Python 环境并按 `requirements.txt` 安装 `kicad-python`，需要联网，可能要等一会儿。
 
 ## 使用
@@ -113,6 +130,21 @@ python ioc2kicad.py --ioc "<你的工程>.ioc" --out "<工程>\libs\project" --p
 - 来源 `.ioc` 只认库里记录的绝对路径或你显式指定的路径，**不会猜**（猜错来源会静默
   用错的引脚配置重写符号，比直接报错危险得多）。
 
+## 发布 / 更新流程
+
+改了代码要发新版时，改版本号并重建 PCM 文件：
+
+```powershell
+python tools/build_pcm.py --version 1.0.1 --tag v1.0.1
+git add -A
+git commit -m "Release 1.0.1"
+git tag v1.0.1
+git push && git push --tags
+```
+
+`build_pcm.py` 会重新打包 zip、计算 sha256、刷新 `packages.json` 与 `repository.json`。
+**tag 必须先推上去**，因为 `download_url` 指向 tag 固定的路径，这样 sha256 才长期有效。
+
 ## License
 
-尚未添加。若要公开分发，建议补一个（例如 MIT）。
+[MIT](LICENSE) © 2026 Aquesnail

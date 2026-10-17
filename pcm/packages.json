@@ -1,0 +1,45 @@
+{
+    "packages": [
+        {
+            "name": "CubeMX Symbol Updater",
+            "description": "Regenerate a KiCad symbol library from an STM32CubeMX .ioc file.",
+            "description_full": "Keeps an STM32 schematic symbol in sync with the CubeMX pin configuration. Pin names carry the function you assigned in CubeMX (e.g. PB13-SPI2_SCK), electrical types are set from the actual usage so ERC is meaningful, and all KiCad alternate functions are preserved. Run the action from the PCB editor; then use Tools > Update Symbols from Library in the schematic editor.",
+            "identifier": "com.projects.ioc2kicad",
+            "type": "plugin",
+            "author": {
+                "name": "Aquesnail",
+                "contact": {
+                    "web": "https://github.com/Aquesnail"
+                }
+            },
+            "license": "MIT",
+            "resources": {
+                "Homepage": "https://github.com/Aquesnail/ioc2kicad_sym_plugin",
+                "Source": "https://github.com/Aquesnail/ioc2kicad_sym_plugin"
+            },
+            "tags": [
+                "cubemx",
+                "stm32",
+                "symbol",
+                "mcu"
+            ],
+            "versions": [
+                {
+                    "version": "1.0.0",
+                    "status": "stable",
+                    "kicad_version": "10.0",
+                    "platforms": [
+                        "windows",
+                        "macos",
+                        "linux"
+                    ],
+                    "runtime": "ipc",
+                    "download_url": "https://raw.githubusercontent.com/Aquesnail/ioc2kicad_sym_plugin/v1.0.0/pcm/ioc2kicad-1.0.0.zip",
+                    "download_sha256": "ab35272e34e103c7dd43b207192282a54a2850b4f4ebc6f4a47a47f479137c80",
+                    "download_size": 38656,
+                    "install_size": 94006
+                }
+            ]
+        }
+    ]
+}

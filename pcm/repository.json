@@ -1,0 +1,14 @@
+{
+    "$schema": "https://go.kicad.org/pcm/schemas/v2",
+    "name": "ioc2kicad",
+    "maintainer": {
+        "name": "Aquesnail",
+        "contact": {
+            "web": "https://github.com/Aquesnail"
+        }
+    },
+    "packages": {
+        "url": "https://raw.githubusercontent.com/Aquesnail/ioc2kicad_sym_plugin/main/pcm/packages.json",
+        "update_timestamp": 1792219605
+    }
+}
