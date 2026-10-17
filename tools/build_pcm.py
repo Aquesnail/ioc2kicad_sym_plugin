@@ -1,17 +1,23 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""build_pcm.py —— 生成 KiCad PCM（插件与内容管理器）仓库所需的三个东西
+"""build_pcm.py —— 生成 KiCad PCM（插件与内容管理器）仓库所需的文件
 
 输出到 pcm/ 目录：
-    ioc2kicad-<version>.zip   插件包（内容在 zip 根目录，KiCad 解压后即为插件目录）
+    ioc2kicad-<version>.zip   插件包
     packages.json             包索引（PCM schema: PackageArray）
     repository.json           仓库入口（PCM schema: Repository）
 
-用法：
-    python tools/build_pcm.py --version 1.0.0 --tag v1.0.0
+**PCM 包（zip）的内部结构**（这一点错了就会"装上了但什么都没解压出来"）：
 
-其中 --tag 用于生成 zip 的**固定下载地址**（GitHub tag 一旦推送内容不再变），
-这样 packages.json 里的 sha256 才有意义。
+    metadata.json          包元数据（Package 对象）
+    plugins/...            插件本体，被解压到 3rdparty/plugins/<identifier>/
+    resources/...          可选资源（图标等），被解压到 3rdparty/resources/<identifier>/
+
+用法：
+    python tools/build_pcm.py --version 1.0.1 --tag v1.0.1
+
+--tag 用于生成 zip 的**固定下载地址**（GitHub tag 内容不再变），
+这样 packages.json 里的 sha256 才长期有效。
 """
 from __future__ import annotations
 
@@ -25,38 +31,90 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parent.parent
 PCM_DIR = REPO_ROOT / "pcm"
 
-# 打进 zip 的文件/目录（相对仓库根目录）。settings.json 是本机配置，不能进包。
-PAYLOAD = [
-    "LICENSE",
-    "README.md",
-    "ENGINE.md",
+# 放进包里 plugins/ 下的文件（相对仓库根目录）。
+# settings.json 是本机配置，绝不能进包。
+PLUGIN_FILES = [
     "plugin.json",
     "requirements.txt",
     "settings.example.json",
     "ioc2kicad_action.py",
     "ioc2kicad.py",
+    "README.md",
+    "ENGINE.md",
+    "LICENSE",
     "icons/icon_24.png",
     "icons/icon_48.png",
 ]
 
+# 放进包里 resources/ 下的文件（KiCad 在 PCM 列表里显示的包图标）
+RESOURCE_FILES = {
+    "icons/icon_48.png": "icon.png",
+}
+
 PACKAGE_ID = "com.projects.ioc2kicad"
 REPO_SLUG = "Aquesnail/ioc2kicad_sym_plugin"
 
+PKG_NAME = "CubeMX Symbol Updater"
+PKG_DESC = "Regenerate a KiCad symbol library from an STM32CubeMX .ioc file."
+PKG_DESC_FULL = (
+    "Keeps an STM32 schematic symbol in sync with the CubeMX pin configuration. "
+    "Pin names carry the function you assigned in CubeMX (e.g. PB13-SPI2_SCK), "
+    "electrical types are set from the actual usage so ERC is meaningful, and all "
+    "KiCad alternate functions are preserved. Run the action from the PCB editor; "
+    "then use Tools > Update Symbols from Library in the schematic editor.")
+AUTHOR = {"name": "Aquesnail", "contact": {"web": "https://github.com/Aquesnail"}}
+LICENSE = "MIT"
+RESOURCES = {
+    "homepage": "https://github.com/%s" % REPO_SLUG,
+    "repository": "https://github.com/%s" % REPO_SLUG,
+}
+TAGS = ["cubemx", "stm32", "symbol", "mcu"]
+
+
+def _check_payload(version: str) -> None:
+    missing = [f for f in PLUGIN_FILES if not (REPO_ROOT / f).is_file()]
+    missing += [f for f in RESOURCE_FILES if not (REPO_ROOT / f).is_file()]
+    if missing:
+        raise SystemExit("缺少要打包的文件: %s" % ", ".join(missing))
+
 
 def build_zip(version: str) -> Path:
+    """生成 PCM 包。结构必须是 metadata.json / plugins/ / resources/ 三层。"""
+    _check_payload(version)
     zip_path = PCM_DIR / ("ioc2kicad-%s.zip" % version)
     if zip_path.exists():
         zip_path.unlink()
 
-    missing = [f for f in PAYLOAD if not (REPO_ROOT / f).is_file()]
-    if missing:
-        raise SystemExit("缺少要打包的文件: %s" % ", ".join(missing))
+    metadata = {
+        # 参照已上架插件用的 v1；Package 定义在 v1/v2 中一致
+        "$schema": "https://go.kicad.org/pcm/schemas/v1",
+        "name": PKG_NAME,
+        "description": PKG_DESC,
+        "description_full": PKG_DESC_FULL,
+        "identifier": PACKAGE_ID,
+        "type": "plugin",
+        "author": AUTHOR,
+        "license": LICENSE,
+        "resources": RESOURCES,
+        "tags": TAGS,
+        # 包内元数据的 versions 只描述版本属性，不带下载地址/哈希
+        "versions": [
+            {
+                "version": version,
+                "status": "stable",
+                "runtime": "ipc",
+                "kicad_version": "10.0",
+            }
+        ],
+    }
 
     with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED) as zf:
-        for rel in PAYLOAD:
-            src = REPO_ROOT / rel
-            # zip 内路径用正斜杠，且不带外层目录
-            zf.write(src, rel.replace("\\", "/"))
+        zf.writestr("metadata.json",
+                    json.dumps(metadata, indent=2, ensure_ascii=False) + "\n")
+        for rel in PLUGIN_FILES:
+            zf.write(REPO_ROOT / rel, ("plugins/" + rel).replace("\\", "/"))
+        for src, dst in RESOURCE_FILES.items():
+            zf.write(REPO_ROOT / src, ("resources/" + dst).replace("\\", "/"))
     return zip_path
 
 
@@ -76,23 +134,15 @@ def write_packages(version: str, tag: str, zip_path: Path,
     data = {
         "packages": [
             {
-                "name": "CubeMX Symbol Updater",
-                "description": "Regenerate a KiCad symbol library from an STM32CubeMX .ioc file.",
-                "description_full": (
-                    "Keeps an STM32 schematic symbol in sync with the CubeMX pin configuration. "
-                    "Pin names carry the function you assigned in CubeMX (e.g. PB13-SPI2_SCK), "
-                    "electrical types are set from the actual usage so ERC is meaningful, and all "
-                    "KiCad alternate functions are preserved. Run the action from the PCB editor; "
-                    "then use Tools > Update Symbols from Library in the schematic editor."),
+                "name": PKG_NAME,
+                "description": PKG_DESC,
+                "description_full": PKG_DESC_FULL,
                 "identifier": PACKAGE_ID,
                 "type": "plugin",
-                "author": {"name": "Aquesnail", "contact": {"web": "https://github.com/Aquesnail"}},
-                "license": "MIT",
-                "resources": {
-                    "Homepage": "https://github.com/%s" % REPO_SLUG,
-                    "Source": "https://github.com/%s" % REPO_SLUG,
-                },
-                "tags": ["cubemx", "stm32", "symbol", "mcu"],
+                "author": AUTHOR,
+                "license": LICENSE,
+                "resources": RESOURCES,
+                "tags": TAGS,
                 "versions": [
                     {
                         "version": version,
@@ -118,9 +168,9 @@ def write_repository() -> Path:
     data = {
         "$schema": "https://go.kicad.org/pcm/schemas/v2",
         "name": "ioc2kicad",
-        "maintainer": {"name": "Aquesnail", "contact": {"web": "https://github.com/Aquesnail"}},
+        "maintainer": AUTHOR,
         "packages": {
-            # 指向 main 分支：让 packages.json 可以更新（新版本发布时只改它）
+            # 指向 main：发布新版本时只更新 packages.json，仓库地址保持稳定
             "url": "https://raw.githubusercontent.com/%s/main/pcm/packages.json" % REPO_SLUG,
             "update_timestamp": int(time.time()),
         },
@@ -131,8 +181,8 @@ def write_repository() -> Path:
 
 def main() -> int:
     ap = argparse.ArgumentParser(description="生成 KiCad PCM 仓库文件")
-    ap.add_argument("--version", required=True, help="包版本号，如 1.0.0")
-    ap.add_argument("--tag", required=True, help="用于固定下载地址的 git tag，如 v1.0.0")
+    ap.add_argument("--version", required=True, help="包版本号，如 1.0.1")
+    ap.add_argument("--tag", required=True, help="用于固定下载地址的 git tag，如 v1.0.1")
     args = ap.parse_args()
 
     PCM_DIR.mkdir(parents=True, exist_ok=True)

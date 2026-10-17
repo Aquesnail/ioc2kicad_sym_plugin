@@ -14,8 +14,8 @@
             },
             "license": "MIT",
             "resources": {
-                "Homepage": "https://github.com/Aquesnail/ioc2kicad_sym_plugin",
-                "Source": "https://github.com/Aquesnail/ioc2kicad_sym_plugin"
+                "homepage": "https://github.com/Aquesnail/ioc2kicad_sym_plugin",
+                "repository": "https://github.com/Aquesnail/ioc2kicad_sym_plugin"
             },
             "tags": [
                 "cubemx",
@@ -25,7 +25,7 @@
             ],
             "versions": [
                 {
-                    "version": "1.0.0",
+                    "version": "1.0.1",
                     "status": "stable",
                     "kicad_version": "10.0",
                     "platforms": [
@@ -34,10 +34,10 @@
                         "linux"
                     ],
                     "runtime": "ipc",
-                    "download_url": "https://raw.githubusercontent.com/Aquesnail/ioc2kicad_sym_plugin/v1.0.0/pcm/ioc2kicad-1.0.0.zip",
-                    "download_sha256": "ab35272e34e103c7dd43b207192282a54a2850b4f4ebc6f4a47a47f479137c80",
-                    "download_size": 38656,
-                    "install_size": 94006
+                    "download_url": "https://raw.githubusercontent.com/Aquesnail/ioc2kicad_sym_plugin/v1.0.1/pcm/ioc2kicad-1.0.1.zip",
+                    "download_sha256": "8a84600f00879bc796d7d94e180917b3da58d36ef83727afed90e08855ef47ab",
+                    "download_size": 42633,
+                    "install_size": 98947
                 }
             ]
         }

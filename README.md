@@ -145,6 +145,13 @@ git push && git push --tags
 `build_pcm.py` 会重新打包 zip、计算 sha256、刷新 `packages.json` 与 `repository.json`。
 **tag 必须先推上去**，因为 `download_url` 指向 tag 固定的路径，这样 sha256 才长期有效。
 
+> ⚠️ **PCM 包的内部结构是个坑**：zip 里必须是
+> `metadata.json`（根）+ `plugins/…` + `resources/…` 三层。
+> KiCad 只把 `plugins/` 下的内容解压到 `3rdparty/plugins/<identifier>/`。
+> 如果像普通插件那样把 `plugin.json` 直接放在 zip 根目录，
+> PCM 会「记录安装成功但一个文件都没解压出来」——界面显示已安装，插件却不存在。
+> 这里由 `build_pcm.py` 保证，不要手改 zip。
+
 ## License
 
 [MIT](LICENSE) © 2026 Aquesnail
