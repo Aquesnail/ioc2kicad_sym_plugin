@@ -1023,6 +1023,7 @@ def build_symbol_from_scratch(db, ioc: "IocProject", opts: dict,
         _prop_node("Description",
                    "%s (%s), synthesised from CubeMX - no official KiCad symbol"
                    % (ioc.user_name, ioc.package), body_left, body_bot),
+        _prop_node("CubeMX_Base", "(synthesised)", body_left, body_bot),
         unit_0_1, unit_1_1,
     ])
 
@@ -1882,6 +1883,14 @@ def update_project(args) -> int:
     lib_name, lib_file, old_fp, _ = candidates[0]
     print("目标符号库: %s  (库名 %s)" % (lib_file, lib_name))
     print("现有符号  : %s  (%d 个引脚)" % (old_fp["name"], len(old_fp["pins"])))
+
+    # 合成出来的符号没有官方基线，更新时必须继续用 --from-scratch，
+    # 否则会回头去找官方符号而报"符号库里找不到符号"。
+    base_marker = old_fp["props"].get("CubeMX_Base", "")
+    if base_marker.startswith("(synthesised"):
+        if not getattr(args, "from_scratch", False):
+            print("      这个符号是从 CubeMX 合成的（无官方基线）→ 本次继续用 --from-scratch")
+        args.from_scratch = True
 
     # 老版本生成的库里没有 CubeMX_Options，无法还原当时的开关 → 明确提示，
     # 否则会像"VSS 的 power_in 被悄悄退回 passive"这种静默回退。
