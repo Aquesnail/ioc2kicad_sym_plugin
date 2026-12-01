@@ -1,0 +1,29 @@
+{
+    "_说明": "把本文件复制到 KiCad 工程目录（与 .kicad_pro 同级），改名为 .ioc2kicad.json 即可生效。优先级高于插件目录里的 settings.json。所有字段都可省略。",
+    "_project": "一般留空：工程目录就是本文件所在目录。只有想让本配置作用于另一个工程时才填。",
+    "project": "",
+    "_ioc": "换绑用：覆盖符号里记录的来源 .ioc。留空 = 用符号属性 CubeMX_Source 里的路径。换绑成功后可以把这行删掉。",
+    "ioc": "",
+    "_targets": "一个工程里多颗 MCU 时用。每项 = 要同步的一个符号；多 MCU 时 lib 必须填（sym-lib-table 里的库名）。",
+    "targets": [],
+    "_targets_example": [
+        {
+            "name": "主控 G474",
+            "lib": "main_mcu"
+        },
+        {
+            "name": "从机 G431",
+            "lib": "slave_mcu",
+            "ioc": "D:\\my_project\\Slave\\Slave.ioc"
+        },
+        {
+            "name": "暂时不更新",
+            "lib": "aux_mcu",
+            "enabled": false
+        }
+    ],
+    "_converter": "留空 = 用插件自带的 ioc2kicad.py。",
+    "converter": "",
+    "_extra_args": "每个目标都附加的参数，例如 [\"--dry-run\"]。",
+    "extra_args": []
+}

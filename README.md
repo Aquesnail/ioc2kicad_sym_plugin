@@ -75,88 +75,74 @@ git clone https://github.com/Aquesnail/ioc2kicad_sym_plugin.git `
 等 KiCad 11 发布后，把 `plugin.json` 里 action 的 `scopes` 加上 `"schematic"`，
 按钮就会同时出现在原理图编辑器里。
 
-## 配置（可选）
+## 配置（可选，**按工程走**）
 
-需要改行为时，在本目录放一个 `settings.json`（可参考 `settings.example.json`）。
+正常情况下**什么都不用配**：工程目录由 KiCad 通过 IPC 提供，`.ioc` 由符号自己记着
+（属性 `CubeMX_Source`），所以每个工程天然互相独立。
 
-**三档粒度，从粗到细：**
+需要额外控制时，把配置放在**工程目录**里：
 
-| 配置 | 工程目录从哪来 | 适用场景 |
-|---|---|---|
-| 什么都不配 | IPC 问 KiCad 当前工程 | 一个工程一颗 MCU（最常见） |
-| 只配 `project` | settings.json | 不依赖当前打开的是哪个工程 |
-| 配 `targets` | settings.json 或每个 target 自己的 `project` | **一个工程多颗 MCU** |
-
-```json
-{
-  "converter": "",
-  "project": "",
-  "targets": [],
-  "extra_args": []
-}
 ```
+<工程目录>/.ioc2kicad.json        ← 与 .kicad_pro 同级，跟工程一起进版本管理
+```
+
+模板见插件目录里的 `.ioc2kicad.example.json`，复制到工程目录改名为 `.ioc2kicad.json` 即可。
+
+查找顺序（工程内优先）：
+
+| 顺序 | 文件 | 作用 |
+|---|---|---|
+| 1 | `<工程>\.ioc2kicad.json` | **正常应该用这个**，每个工程各一份 |
+| 2 | 插件目录 `settings.json` | 全局兜底（机器级默认），一般不需要 |
+| 3 | 都没有 | 自动模式 |
+
+字段：
 
 | 字段 | 说明 |
 |---|---|
-| `converter` | 留空 = 用本目录自带的 `ioc2kicad.py`。指向别处可换成你自己的引擎副本（开发用） |
-| `project` | KiCad 工程目录（含 `.kicad_pro` 的那一层）。**留空则走 IPC 自动取当前工程** |
-| `ioc` | **换绑用**：覆盖符号里记录的来源 `.ioc`。留空 = 用库里的 `CubeMX_Source` |
-| `targets` | 要同步的符号列表，见下。留空 = 自动识别唯一那个由本工具生成的库 |
-| `extra_args` | 每个目标都会附加的引擎参数，例如 `["--dry-run"]`、`["--strip-pin-suffix"]` |
+| `ioc` | **换绑用**：覆盖符号里记录的来源 `.ioc`。换绑成功后可以把这行删掉 |
+| `targets` | 一个工程多颗 MCU 时用，见下 |
+| `project` | 一般留空（配置就在工程里，工程目录自明） |
+| `converter` | 留空 = 用插件自带的 `ioc2kicad.py` |
+| `extra_args` | 每个目标都附加的引擎参数，例如 `["--dry-run"]` |
 
 ### 一个工程多颗 MCU
 
-这是 `targets` 存在的理由。多 MCU 时**「哪颗 MCU 对应哪个库」无从自动推断**——
-工程里会有多个由本工具生成的符号库，引擎只能报错要求指定。用 `targets` 把它写明：
+工程里会有多个由本工具生成的符号库，"哪颗 MCU 对应哪个库"无从推断，用 `targets` 写明：
 
 ```json
 {
-  "project": "D:\\my_project\\Hardware\\MainBoard",
   "targets": [
-    { "name": "主控 G474",  "lib": "main_mcu" },
-    { "name": "从机 G431",  "lib": "slave_mcu",
-      "ioc": "D:\\my_project\\Slave\\Slave.ioc" },
-    { "name": "辅助颗",     "lib": "aux_mcu", "enabled": false }
+    { "name": "主控 G474", "lib": "main_mcu" },
+    { "name": "从机 G431", "lib": "slave_mcu",
+      "ioc": "D:\\my_project\\Slave\\Slave.ioc" }
   ]
 }
 ```
 
-每个 target 的字段：
-
 | 字段 | 必填 | 说明 |
 |---|---|---|
-| `lib` | 多 MCU 时必填 | `sym-lib-table` 里的**库名**，据此定位到库文件 |
+| `lib` | 多 MCU 时必填 | `sym-lib-table` 里的库名 |
 | `ioc` | 否 | 省略则用库里记录的 `CubeMX_Source`（推荐，少写一项） |
 | `name` | 否 | 显示名，只影响输出 |
-| `symbol_name` | 否 | 覆盖符号名（一般不用） |
-| `project` | 否 | 该目标单独的工程目录（跨工程时用） |
-| `extra_args` | 否 | 该目标独有参数，叠加在全局 `extra_args` 之后 |
-| `enabled` | 否 | `false` 则跳过该目标 |
+| `enabled` | 否 | `false` 跳过该目标 |
 
-行为：
-
-- **逐个执行**，一个目标失败不影响其它目标继续；
-- 最后打印汇总，每个目标标 ✓/✗；**只要有失败的，插件退出码就是 1**；
-- 失败的报错原文会完整显示（例如库名写错时会列出当前工程里所有可用的库名）。
-
-> `settings.json` 可能含本机专用路径，所以它在 `.gitignore` 里，不会被提交。
-> 配置里的路径支持 `%ENVVAR%` 展开和 `~`。
+目标逐个执行，一个失败不影响其它；汇总里每个目标标 ✓/✗，有失败则插件退出码为 1。
 
 ### 更换符号绑定的 `.ioc`
 
-符号把自己是从哪份 `.ioc` 生成的记在属性 `CubeMX_Source` 里（绝对路径）。搬家/改名后要换绑，
-三种方式任选：
+三种方式：
 
-| 方式 | 做法 | 适用 |
-|---|---|---|
-| **插件（最省事）** | 在插件目录的 `settings.json` 里写一行 `"ioc": "新路径"`，然后点一次插件按钮 | 平时都用按钮的人 |
-| **命令行** | `python ioc2kicad.py --update-project "<工程>" --ioc "<新路径>"` | 一次性操作 |
-| **交互选择** | 上面那条加 `--pick`：路径失效时会列出附近找到的 `.ioc`，输入序号即可 | 不想翻路径 |
+| 方式 | 做法 |
+|---|---|
+| **工程配置** | 工程目录 `.ioc2kicad.json` 里写 `"ioc": "新路径"`，点一次插件按钮；成功后删掉这行 |
+| **命令行** | `python ioc2kicad.py --update-project "<工程>" --ioc "<新路径>"` |
+| **交互选择** | 上面加 `--pick`：路径失效时列出附近找到的 `.ioc`，输入序号 |
 
-换绑成功后新路径会**写回**符号属性，之后就不用再指定了。
+换绑成功后新路径会写回符号属性，之后就不用再指定。
 
-> 路径失效时工具会**列出**附近找到的 `.ioc`（以及可直接复制的命令），但**绝不自动选**——
-> 猜错来源会用另一个 CubeMX 工程静默重写符号。
+> 路径失效时工具会**列出**附近候选并给出可复制命令，但**绝不自动选**——猜错来源会用
+> 另一个 CubeMX 工程静默重写符号。
 
 ## 前提条件
 

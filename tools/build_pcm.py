@@ -37,6 +37,7 @@ PLUGIN_FILES = [
     "plugin.json",
     "requirements.txt",
     "settings.example.json",
+    ".ioc2kicad.example.json",
     "ioc2kicad_action.py",
     "ioc2kicad.py",
     "README.md",

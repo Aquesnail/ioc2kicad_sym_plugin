@@ -46,19 +46,52 @@ def log(msg: str) -> None:
         pass
 
 
-def load_settings() -> dict:
-    """settings.json 可选；不存在就用内置引擎 + IPC 自动识别工程。"""
-    path = HERE / "settings.json"
+PROJECT_CONFIG_NAME = ".ioc2kicad.json"
+
+
+def _read_config(path: Path, label: str) -> dict | None:
     if not path.is_file():
-        return {}
+        return None
     try:
-        # utf-8-sig：记事本 / PowerShell 生成的 settings.json 常带 BOM
+        # utf-8-sig：记事本 / PowerShell 生成的 json 常带 BOM
         data = json.loads(path.read_text(encoding="utf-8-sig"))
     except (OSError, ValueError) as exc:
-        raise RuntimeError("settings.json 无法解析：%s" % exc)
+        raise RuntimeError("%s 无法解析：%s" % (label, exc))
     if not isinstance(data, dict):
-        raise RuntimeError("settings.json 顶层必须是一个对象")
+        raise RuntimeError("%s 顶层必须是一个对象" % label)
     return data
+
+
+def collect_config():
+    """读配置，**工程内优先**：
+
+        1. <工程目录> / .ioc2kicad.json    ← 正常应该用这个，跟着工程走
+        2. 插件目录 / settings.json        ← 只作全局兜底（机器级默认）
+        3. 都没有                            ← 自动模式：IPC 取工程，.ioc 用符号里记录的
+
+    返回 (合并后的配置, 工程目录, 工程目录来源, 配置来源说明)
+    """
+    global_cfg = _read_config(HERE / "settings.json", "插件 settings.json") or {}
+
+    # 先要知道是哪个工程：全局配置 project -> 环境变量 -> IPC
+    proj, proj_note = resolve_default_project(global_cfg)
+
+    local_path = proj / PROJECT_CONFIG_NAME
+    local_cfg = _read_config(local_path, "工程配置 " + PROJECT_CONFIG_NAME)
+
+    if local_cfg is not None:
+        merged = dict(global_cfg)
+        merged.update(local_cfg)
+        if local_cfg.get("project"):
+            p2 = _as_path(local_cfg["project"]).resolve()
+            if p2.is_dir():
+                proj, proj_note = p2, "工程配置里的 project"
+        return merged, proj, proj_note, "%s（%s）" % (PROJECT_CONFIG_NAME, local_path)
+
+    if global_cfg:
+        return global_cfg, proj, proj_note, "插件 settings.json（全局兜底）"
+
+    return {}, proj, proj_note, "无（自动模式）"
 
 
 def resolve_converter(settings: dict) -> Path:
@@ -125,14 +158,13 @@ def resolve_default_project(settings: dict) -> tuple[Path, str]:
     return project_dir_from_kicad().resolve(), "KiCad 当前工程"
 
 
-def build_targets(settings: dict) -> list[dict]:
-    """把 settings.json 翻译成若干次引擎调用。
+def build_targets(settings: dict, proj: Path, proj_note: str) -> list[dict]:
+    """把配置翻译成若干次引擎调用。
 
     每个 target: {"name": 显示名, "argv": [引擎参数...]}
     """
     global_args = [str(a) for a in (settings.get("extra_args") or [])]
-    proj, note = resolve_default_project(settings)
-    print("工程目录: %s（来自 %s）" % (proj, note))
+    print("工程目录: %s（来自 %s）" % (proj, proj_note))
 
     raw_targets = settings.get("targets") or []
     if not raw_targets:
@@ -146,7 +178,7 @@ def build_targets(settings: dict) -> list[dict]:
                 raise RuntimeError(
                     "settings.json 里配置的 ioc 不存在：\n    %s" % ioc)
             argv += ["--ioc", str(ioc)]
-            print("使用 settings.json 指定的 .ioc: %s" % ioc)
+            print("使用配置指定的 .ioc: %s" % ioc)
         return [{"name": "(自动识别)", "argv": argv + global_args}]
 
     if not isinstance(raw_targets, list):
@@ -197,10 +229,11 @@ def main() -> int:
     try:
         # stderr 也要收：argparse 的用法/错误信息和引擎的 SystemExit 说明都走 stderr
         with redirect_stdout(buf), redirect_stderr(buf):
-            settings = load_settings()
+            settings, proj, proj_note, cfg_src = collect_config()
+            print("配置来源: %s" % cfg_src)
             tool = resolve_converter(settings)
             print("引擎脚本: %s" % tool)
-            targets = build_targets(settings)
+            targets = build_targets(settings, proj, proj_note)
             print("共 %d 个更新目标\n" % len(targets))
 
             sys.path.insert(0, str(tool.parent))
