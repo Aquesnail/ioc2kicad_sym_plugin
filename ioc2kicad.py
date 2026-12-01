@@ -949,37 +949,45 @@ def build_symbol_from_scratch(db, ioc: "IocProject", opts: dict,
     for key in sorted(groups, key=lambda k: (0 if k == "SYS" else 1, k)):
         (left if len(left) <= len(right) else right).extend(groups[key])
 
-    spacing = 2.54
+    GRID = 2.54
+    pin_len = 2.54
     char_w = 1.27 * float(opts.get("width_scale") or 1.1)
-    pad = 2.54
 
-    def col_height(pins):
-        return (len(pins) - 1) * spacing
+    def snap(v, mode="near"):
+        """把坐标对齐到 KiCad 网格（2.54mm），up/down 保证不低于需求。"""
+        q = v / GRID
+        if mode == "up":
+            q = math.ceil(q - 1e-9)
+        elif mode == "down":
+            q = math.floor(q + 1e-9)
+        else:
+            q = round(q)
+        return round(q * GRID, 4)
 
-    io_top = max(col_height(left), col_height(right)) / 2.0
-    io_bot = -io_top
+    rows = max(len(left), len(right), 1)
+    # 顶部对齐、行距 2.54：两侧所有引脚的 y 都是 2.54 的整数倍
+    top_y = GRID * ((rows - 1) // 2)
+    io_top = top_y
+    io_bot = top_y - (rows - 1) * GRID
 
-    top_res = max([len(r["name"]) * char_w for r in powers], default=0.0) + pad
-    bot_res = max([len(r["name"]) * char_w for r in grounds], default=0.0) + pad
-    body_top = io_top + max(top_res, pad)
-    body_bot = io_bot - max(bot_res, pad)
+    top_res = max([len(r["name"]) * char_w for r in powers], default=0.0) + GRID
+    bot_res = max([len(r["name"]) * char_w for r in grounds], default=0.0) + GRID
+    body_top = snap(io_top + max(top_res, GRID), "up")
+    body_bot = snap(io_bot - max(bot_res, GRID), "down")
 
     left_w = max([len(r["name"]) * char_w for r in left], default=0.0)
     right_w = max([len(r["name"]) * char_w for r in right], default=0.0)
-    body_left = -(max(15.24, left_w + pad))
-    body_right = max(15.24, right_w + pad)
+    body_left = snap(-max(15.24, left_w + GRID), "down")
+    body_right = snap(max(15.24, right_w + GRID), "up")
 
-    pin_len = 2.54
     pins_nodes = []
 
     def add_column(col, side):
-        n = len(col)
-        start_y = (n - 1) * spacing / 2.0 if n else 0.0
         for k, r in enumerate(col):
             x = body_left - pin_len if side == "L" else body_right + pin_len
             angle = 0 if side == "L" else 180
             pins_nodes.append(_pin_node(str(r["pos"]), r["name"], r["etype"], "line",
-                                        x, start_y - k * spacing, angle, pin_len, r["alts"]))
+                                        x, top_y - k * GRID, angle, pin_len, r["alts"]))
 
     add_column(left, "L")
     add_column(right, "R")
@@ -988,8 +996,8 @@ def build_symbol_from_scratch(db, ioc: "IocProject", opts: dict,
         n = len(edge_rows)
         if not n:
             return
-        step = max(spacing, 5.08) if n <= 6 else spacing * 2
-        start_x = -(n - 1) * step / 2.0
+        step = 2 * GRID if n <= 6 else GRID
+        start_x = snap(-((n - 1) * step) / 2.0, "near")
         for k, r in enumerate(edge_rows):
             pins_nodes.append(_pin_node(str(r["pos"]), r["name"], r["etype"], "line",
                                         start_x + k * step, y, angle, pin_len, r["alts"]))
