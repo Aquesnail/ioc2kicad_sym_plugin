@@ -105,6 +105,7 @@ git clone https://github.com/Aquesnail/ioc2kicad_sym_plugin.git `
 | `project` | 一般留空（配置就在工程里，工程目录自明） |
 | `converter` | 留空 = 用插件自带的 `ioc2kicad.py` |
 | `extra_args` | 每个目标都附加的引擎参数，例如 `["--dry-run"]` |
+| `popup` | 出错时弹窗：`errors`（默认，只失败时弹）/ `always` / `never` |
 
 ### 一个工程多颗 MCU
 
@@ -165,6 +166,7 @@ python ioc2kicad.py --ioc "<你的工程>.ioc" --out "<工程>\libs\project" --p
 | "拿不到当前工程" | 请在 **PCB 编辑器** 里点（原理图编辑器没有插件接口） |
 | 想改 `.ioc` 路径 / 重新指定 | 用命令行 `--update-project <工程> --ioc <新路径>` 跑一次，插件之后会沿用 |
 | 想看完整输出 | 每次运行都会追加日志到 `%TEMP%\ioc2kicad_plugin.log` |
+| 失败时没有弹窗 | 在 KiCad 里运行时默认会弹窗（原生 MessageBox，置顶）。若被关掉或没有 GUI，完整输出仍在日志里；可用 `popup` 配置或环境变量 `IOC2KICAD_POPUP=0/1` 控制 |
 | 调试 | 设环境变量 `IOC2KICAD_PROJECT=<工程目录>` 可绕过 IPC 直接指定工程 |
 
 > 排查时别去看 `%APPDATA%\kicad\<版本>\pcbnew.json` 里的 `plugins.actions`：那个键是给

@@ -46,6 +46,47 @@ def log(msg: str) -> None:
         pass
 
 
+def _popup_allowed() -> bool:
+    """只在被 KiCad 拉起时弹窗（那时它设了 KICAD_API_SOCKET）。
+
+    CLI / 调试时默认不弹，避免阻塞脚本；用 IOC2KICAD_POPUP=1/0 强制。
+    """
+    flag = os.environ.get("IOC2KICAD_POPUP")
+    if flag is not None:
+        return flag.strip() not in ("", "0", "false", "no")
+    return bool(os.environ.get("KICAD_API_SOCKET"))
+
+
+def show_popup(title: str, message: str, error: bool = True) -> bool:
+    """尽量弹一个原生对话框；返回是否真的弹出来了。"""
+    if os.name == "nt":
+        try:
+            import ctypes
+            MB_ICONERROR, MB_ICONINFO, MB_SYSTEMMODAL = 0x10, 0x40, 0x1000
+            flags = (MB_ICONERROR if error else MB_ICONINFO) | MB_SYSTEMMODAL
+            ctypes.windll.user32.MessageBoxW(None, message, title, flags)
+            return True
+        except Exception:
+            pass
+    try:                      # 非 Windows，或上面失败：用 KiCad 自带的 wx
+        import wx
+        app = wx.App(False)   # noqa: F841
+        wx.MessageBox(message, title,
+                      (wx.ICON_ERROR if error else wx.ICON_INFORMATION) | wx.OK)
+        return True
+    except Exception:
+        return False
+
+
+def _dialog_text(text: str, limit_lines: int = 40) -> str:
+    """对话框里只放最后若干行 —— 结论和报错都在末尾。"""
+    lines = [l for l in text.rstrip().splitlines()]
+    if len(lines) > limit_lines:
+        head = "（只显示最后 %d 行，完整内容见日志）\n" % limit_lines
+        lines = [head] + lines[-limit_lines:]
+    return "\n".join(lines)
+
+
 PROJECT_CONFIG_NAME = ".ioc2kicad.json"
 
 
@@ -230,6 +271,7 @@ def main() -> int:
         # stderr 也要收：argparse 的用法/错误信息和引擎的 SystemExit 说明都走 stderr
         with redirect_stdout(buf), redirect_stderr(buf):
             settings, proj, proj_note, cfg_src = collect_config()
+            popup_mode = str(settings.get("popup", "errors")).strip().lower()
             print("配置来源: %s" % cfg_src)
             tool = resolve_converter(settings)
             print("引擎脚本: %s" % tool)
@@ -272,9 +314,25 @@ def main() -> int:
 
     text = buf.getvalue()
     log(text)
-    # KiCad 10.0.1+ 会把插件进程的 stdout 显示成警告消息
+    # KiCad 10.0.1+ 会把插件进程的 stdout 显示成警告消息，但那只是一闪而过的状态条，
+    # 失败时容易完全看不到 —— 所以在 KiCad 里运行时再弹一个对话框。
     print(text)
     print("日志: %s" % LOG_FILE)
+
+    failed = not results or any(rc != 0 for _, rc in results)
+    try:
+        mode = popup_mode
+    except NameError:
+        mode = "errors"
+    want = (mode == "always") or (failed and mode != "never")
+    if want and _popup_allowed():
+        title = ("CubeMX Symbol Updater — 失败" if failed
+                 else "CubeMX Symbol Updater — 完成")
+        body = _dialog_text(text) + "\n\n日志: %s" % LOG_FILE
+        log("弹窗: %s" % title)
+        if not show_popup(title, body, error=failed):
+            log("弹窗失败（无可用 GUI），已退回仅打印")
+
     return 0 if results and all(rc == 0 for _, rc in results) else 1
 
 

@@ -25,5 +25,7 @@
     "_converter": "留空 = 用插件自带的 ioc2kicad.py。",
     "converter": "",
     "_extra_args": "每个目标都附加的参数，例如 [\"--dry-run\"]。",
-    "extra_args": []
+    "extra_args": [],
+    "_popup": "出错时弹窗：errors（默认，只在失败时弹）/ always（成功也弹）/ never（从不弹）。",
+    "popup": "errors"
 }

@@ -1614,12 +1614,20 @@ def update_project(args) -> int:
     if args.lib_name:
         candidates = [c for c in candidates if c[0] == args.lib_name]
     ours = [c for c in candidates if c[3]]
-    if ours:
-        candidates = ours
-    if not candidates:
-        listing = "\n".join("  %s -> %s" % (n, f) for n, f, _, _ in
-                            [(n, f, None, None) for n, f in entries])
-        raise SystemExit("工程库表里找不到本工具生成的符号库。现有条目:\n%s" % listing)
+    if not ours:
+        listing = "\n".join("  %-22s %s" % (n, f) for n, f in entries) or "  （sym-lib-table 为空）"
+        if args.lib_name:
+            raise SystemExit(
+                "库 '%s' 里没有由本工具生成的符号（没有任何 CubeMX_ 属性）。\n"
+                "工程现有库:\n%s" % (args.lib_name, listing))
+        raise SystemExit(
+            "这个工程里没有由本工具生成的符号库：sym-lib-table 里没有任何带 CubeMX_ 属性的符号。\n"
+            "现有库:\n%s\n\n"
+            "先用命令行生成一次，之后插件就能持续更新它：\n"
+            '  python ioc2kicad.py --ioc "<你的 .ioc>" --out "<工程>\\libs\\project" --preview\n'
+            "生成后把该库登记到工程的 sym-lib-table（KiCad 符号编辑器里“添加库”即可）。"
+            % listing)
+    candidates = ours
     if len(candidates) > 1:
         listing = "\n".join("  %s -> %s" % (c[0], c[1]) for c in candidates)
         raise SystemExit("有多个候选库，请用 --lib-name 指定其中一个:\n%s" % listing)

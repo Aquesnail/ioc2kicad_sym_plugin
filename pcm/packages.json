@@ -28,7 +28,7 @@
             ],
             "versions": [
                 {
-                    "version": "1.0.5",
+                    "version": "1.0.6",
                     "status": "stable",
                     "kicad_version": "10.0",
                     "platforms": [
@@ -37,10 +37,10 @@
                         "linux"
                     ],
                     "runtime": "ipc",
-                    "download_url": "https://raw.githubusercontent.com/Aquesnail/ioc2kicad_sym_plugin/v1.0.5/pcm/ioc2kicad-1.0.5.zip",
-                    "download_sha256": "9ba00acdf7de647c9ed3f09ffd338b2c3a4eff2bc12730e33fab0a916a060106",
-                    "download_size": 49333,
-                    "install_size": 117520,
+                    "download_url": "https://raw.githubusercontent.com/Aquesnail/ioc2kicad_sym_plugin/v1.0.6/pcm/ioc2kicad-1.0.6.zip",
+                    "download_sha256": "10830e9d34b51e3e9fc3b508b78d68a4f166042e305b16e474d995f12d24355d",
+                    "download_size": 50839,
+                    "install_size": 121047,
                     "keep_on_update": [
                         "settings\\.json"
                     ]
