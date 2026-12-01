@@ -120,6 +120,7 @@ KiCad 官方库     基线几何 / 引脚号 / alternate functions
 | `--reset-options` | 忽略库里记录的 `CubeMX_Options`，改用命令行/默认值 |
 | `--force` | update 模式跳过器件一致性校验 |
 | `--pick` | 来源 `.ioc` 路径失效时，列出附近候选并交互选择（不会自动选） |
+| `--from-scratch` | 官方库里没有该型号时，直接从 CubeMX 数据合成符号（不用官方基线几何） |
 
 ## 引脚命名
 
@@ -134,6 +135,34 @@ KiCad 官方库     基线几何 / 引脚号 / alternate functions
 | PB0 / GPIO_Output / nSRCLR | `PB0-GPIO_Output-nSRCLR` |
 
 未分配的引脚保持官方原名。
+
+## 官方库里没有该型号怎么办（`--from-scratch`）
+
+KiCad 官方 ST 符号库并不覆盖所有型号。例如 **STM32G071 的 C 封装（LQFP48/UFQFPN48）
+在任何版本里都没有**（本地 10.0 与上游 master 均确认缺失），生成时会报
+"符号库里找不到符号"。
+
+这时用 `--from-scratch`，完全从 CubeMX 数据合成符号，不再依赖官方基线：
+
+```powershell
+python ioc2kicad.py --ioc "<工程>.ioc" --out "<工程>\libs\project" --from-scratch --preview
+```
+
+合成规则：
+
+| 要素 | 来源 |
+|---|---|
+| 引脚号 | CubeMX 器件库 `Position`（同一位置有 pin-remap 变体时取默认布局） |
+| 引脚名 | `.ioc` 的 Signal/Label；未分配则用器件库引脚名（已去掉 `[PA9]`、`(PC14)` 这类变体说明） |
+| 电气类型 | 信号规则表；`VREF*` 按 `power_in`，电源引脚按 `power_in` |
+| 复用功能 | 器件库该引脚的全部 `<Signal>`（比官方"一律 bidirectional"更准） |
+| 几何 | 电源在顶、VSS 在底、其余按端口分组、左右两列均衡 |
+
+注意事项：
+
+- 符号会标记 `CubeMX_Base = (synthesised from CubeMX)`，一眼看得出不是官方基线；
+- **封装（Footprint）留空**，需要在 KiCad 里选一次；
+- 引脚排列和官方风格不同；若将来 KiCad 补上该型号，切成官方基线时引脚会位移。
 
 ## 电气类型
 

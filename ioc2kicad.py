@@ -43,6 +43,25 @@ from pathlib import Path
 #  s-expression：最小解析器 / 输出器
 # --------------------------------------------------------------------------- #
 
+_PIN_NAME_BRACKET = re.compile(r"\s*\[[^\]]*\]")
+_PIN_NAME_PAREN = re.compile(r"\s*\([^)]*\)")
+_PIN_NAME_DASH = re.compile(r"\s*-\s*")
+_PIN_NAME_SPACE = re.compile(r"\s{2,}")
+
+
+def norm_pin_name(name: str) -> str:
+    """把 CubeMX 器件库里的引脚名清成适合画在符号上的形式。
+
+    CubeMX 会写成 `PA11 [PA9]`、`PC14-OSC32_IN (PC14)`、`PF2 - NRST` 这类
+    带 pin-remap 变体说明的名字；括号里是"另一种布局下叫什么"。
+    """
+    s = _PIN_NAME_BRACKET.sub("", name or "")
+    s = _PIN_NAME_PAREN.sub("", s)
+    s = _PIN_NAME_DASH.sub("-", s)
+    s = _PIN_NAME_SPACE.sub(" ", s)
+    return s.strip().strip("-") or (name or "").strip()
+
+
 class Sym(str):
     """未加引号的原子"""
     __slots__ = ()
@@ -334,10 +353,16 @@ NS = "{http://mcd.rou.st.com/modules.php?name=mcu}"
 
 @dataclass
 class McuPin:
-    name: str           # 例如 PB13 / PF0-OSC_IN / VSS
+    name: str           # 器件库里的原始名（用于和 .ioc 键匹配）
     position: int       # 封装引脚号
     cube_type: str      # Power / I/O / Input / Output ...
     signals: list[str]  # 该引脚全部可选功能
+    variant: str = ""   # CubeMX 的 pin-remap 变体标记（空 = 默认布局）
+    display_name: str = ""   # 归一化后适合显示的名字
+
+    def __post_init__(self):
+        if not self.display_name:
+            self.display_name = norm_pin_name(self.name)
 
 
 @dataclass
@@ -367,10 +392,26 @@ class McuDb:
                 signals=[(s.get("Name") or "").strip()
                          for s in el.findall(NS + "Signal")
                          if (s.get("Name") or "").strip()],
+                variant=(el.get("Variant") or "").strip(),
             )
-            db.by_position[pin.position] = pin
+            prev = db.by_position.get(pin.position)
+            # 同一封装位置可能有 pin-remap 变体：默认布局（无 Variant）优先
+            if prev is None or (prev.variant and not pin.variant):
+                db.by_position[pin.position] = pin
             db.by_name.setdefault(pin.name, []).append(pin)
         return db
+
+
+def lookup_assignment(assignments: dict, name: str) -> dict:
+    """.ioc 里的键可能是原名也可能被归一化过，两种都试。"""
+    hit = assignments.get(name)
+    if hit:
+        return hit
+    key = norm_pin_name(name)
+    for k, v in assignments.items():
+        if norm_pin_name(k) == key:
+            return v
+    return {}
 
 
 # --------------------------------------------------------------------------- #
@@ -384,6 +425,7 @@ CUBE_TYPE_MAP = {
     "Output": "output",
     "Reset": "input",
     "Boot": "input",
+    "MonoIO": "bidirectional",   # CubeMX 的单向 IO（如 USB）
 }
 
 # 依据 CubeMX 的 Signal 名字细化电气类型（按顺序匹配，第一条命中即用）。
@@ -405,6 +447,9 @@ SIGNAL_TYPE_RULES = [
     (r"^I2C\d+_SDA$",          "bidirectional"),
     (r"^I2C\d+_SCL$",          "output"),
     (r"^SYS_JTMS-SWDIO$",      "bidirectional"),
+    (r"^SYS_SWDIO$",           "bidirectional"),
+    (r"^SYS_SWCLK$",           "input"),
+    (r"^SYS_SWO$",             "output"),
     (r"^SYS_JTCK-SWCLK$",      "input"),
     (r"^SYS_JTDO-SWO$",        "output"),
     (r"^SYS_JTDI$",            "input"),
@@ -796,6 +841,201 @@ def _resolve_options(args) -> dict:
     return opts
 
 
+_FONT = lambda: SList([Sym("effects"),
+                         SList([Sym("font"), SList([Sym("size"), Sym("1.27"), Sym("1.27")])])])
+
+
+def _pin_node(number, name, etype, style, x, y, angle, length, alternates):
+    node = SList([
+        Sym("pin"), Sym(etype), Sym(style),
+        SList([Sym("at"), Sym(_fmt(x)), Sym(_fmt(y)), Sym(str(angle))]),
+        SList([Sym("length"), Sym(_fmt(length))]),
+        SList([Sym("name"), QStr(name), _FONT()]),
+        SList([Sym("number"), QStr(number), _FONT()]),
+    ])
+    for alt_name, alt_type in alternates:
+        node.append(SList([Sym("alternate"), QStr(alt_name), Sym(alt_type), Sym(style)]))
+    return node
+
+
+def _prop_node(name, value, x, y, hide=True):
+    node = SList([Sym("property"), QStr(name), QStr(value),
+                  SList([Sym("at"), Sym(_fmt(x)), Sym(_fmt(y)), Sym("0")]),
+                  SList([Sym("show_name"), Sym("no")]),
+                  SList([Sym("do_not_autoplace"), Sym("no")])])
+    if hide:
+        node.append(SList([Sym("hide"), Sym("yes")]))
+    node.append(_FONT())
+    return node
+
+
+def _collect_pins(tree: SList) -> list:
+    """从刚构造的符号树里取出引脚对象，供后续加宽/对比/预览复用。"""
+    pins = []
+    for unit in children(tree, "symbol"):
+        for pin_node in children(unit, "pin"):
+            at, length = child(pin_node, "at"), child(pin_node, "length")
+            nm, num = child(pin_node, "name"), child(pin_node, "number")
+            if at is None or nm is None or num is None:
+                continue
+            pins.append(KicadPin(
+                number=str(num[1]), name=str(nm[1]), etype=str(pin_node[1]),
+                style=str(pin_node[2]) if len(pin_node) > 2 else "line",
+                node=pin_node, at=at,
+                length=float(length[1]) if length is not None else 2.54,
+                alternates=[(str(a[1]), str(a[2])) for a in children(pin_node, "alternate")],
+            ))
+    return pins
+
+
+def build_symbol_from_scratch(db, ioc: "IocProject", opts: dict,
+                              symbol_name: str) -> KicadSymbol:
+    """不依赖 KiCad 官方符号，直接从 CubeMX 器件库合成一个完整符号。
+
+    官方库里没有这颗型号时（例如 STM32G071C8Ux）用这个模式：
+    引脚号/引脚名/电气类型/复用功能全部来自 CubeMX，
+    几何布局用"电源在上、VSS 在下、其余按端口分组、左右两列均衡"生成。
+    """
+    assignments = ioc.pin_assignments()
+    extra_rules = []
+    rows = []
+    for pos in sorted(db.by_position):
+        dbpin = db.by_position[pos]
+        a = lookup_assignment(assignments, dbpin.name)
+        signal = a.get("signal", "")
+        label = a.get("label", "")
+        pin_label = dbpin.display_name or dbpin.name
+        if opts["strip_pin_suffix"] and "-" in pin_label:
+            pin_label = pin_label.split("-")[0]
+        parts = [pin_label]
+        if signal:
+            parts.append(signal)
+        if label and not opts["no_label"]:
+            parts.append(label)
+        name = opts["name_sep"].join(parts)
+        etype, _ = resolve_electrical_type(dbpin.cube_type, signal, extra_rules)
+        is_vref = (dbpin.display_name or dbpin.name).upper().startswith("VREF")
+        if is_vref:
+            etype = "power_in"
+        alts = []
+        for sig in dbpin.signals:
+            if sig in ("GPIO",) or sig == signal:
+                continue
+            atype, _ = resolve_electrical_type(dbpin.cube_type, sig, extra_rules)
+            if atype == "passive":
+                atype = "bidirectional"
+            alts.append((sig, atype))
+        # 复用功能名不能与引脚名重复
+        alts = [(n, ty) for n, ty in alts if n != name]
+        rows.append({"pos": pos, "db": dbpin, "name": name, "etype": etype, "alts": alts,
+                     "is_power": dbpin.cube_type == "Power" or is_vref,
+                     "is_ground": dbpin.name.upper().startswith("VSS")})
+
+    # ---- 分组 ----
+    grounds = [r for r in rows if r["is_ground"]]
+    powers = [r for r in rows if r["is_power"] and not r["is_ground"]]
+    io = [r for r in rows if not r["is_power"] and not r["is_ground"]]
+
+    def port_key(r):
+        n = r["db"].display_name or r["db"].name
+        return (n[:2] if len(n) >= 2 and n[0] == "P" else "SYS", n)
+
+    groups: dict[str, list] = {}
+    for r in sorted(io, key=port_key):
+        groups.setdefault(port_key(r)[0], []).append(r)
+
+    left: list = []
+    right: list = []
+    for key in sorted(groups, key=lambda k: (0 if k == "SYS" else 1, k)):
+        (left if len(left) <= len(right) else right).extend(groups[key])
+
+    spacing = 2.54
+    char_w = 1.27 * float(opts.get("width_scale") or 1.1)
+    pad = 2.54
+
+    def col_height(pins):
+        return (len(pins) - 1) * spacing
+
+    io_top = max(col_height(left), col_height(right)) / 2.0
+    io_bot = -io_top
+
+    top_res = max([len(r["name"]) * char_w for r in powers], default=0.0) + pad
+    bot_res = max([len(r["name"]) * char_w for r in grounds], default=0.0) + pad
+    body_top = io_top + max(top_res, pad)
+    body_bot = io_bot - max(bot_res, pad)
+
+    left_w = max([len(r["name"]) * char_w for r in left], default=0.0)
+    right_w = max([len(r["name"]) * char_w for r in right], default=0.0)
+    body_left = -(max(15.24, left_w + pad))
+    body_right = max(15.24, right_w + pad)
+
+    pin_len = 2.54
+    pins_nodes = []
+
+    def add_column(col, side):
+        n = len(col)
+        start_y = (n - 1) * spacing / 2.0 if n else 0.0
+        for k, r in enumerate(col):
+            x = body_left - pin_len if side == "L" else body_right + pin_len
+            angle = 0 if side == "L" else 180
+            pins_nodes.append(_pin_node(str(r["pos"]), r["name"], r["etype"], "line",
+                                        x, start_y - k * spacing, angle, pin_len, r["alts"]))
+
+    add_column(left, "L")
+    add_column(right, "R")
+
+    def add_edge(edge_rows, y, angle):
+        n = len(edge_rows)
+        if not n:
+            return
+        step = max(spacing, 5.08) if n <= 6 else spacing * 2
+        start_x = -(n - 1) * step / 2.0
+        for k, r in enumerate(edge_rows):
+            pins_nodes.append(_pin_node(str(r["pos"]), r["name"], r["etype"], "line",
+                                        start_x + k * step, y, angle, pin_len, r["alts"]))
+
+    add_edge(powers, body_top + pin_len, 270)
+    add_edge(grounds, body_bot - pin_len, 90)
+
+    # ---- 组装符号树 ----
+    unit_0_1 = SList([Sym("symbol"), QStr(symbol_name + "_0_1"),
+                      SList([Sym("rectangle"),
+                             SList([Sym("start"), Sym(_fmt(body_left)), Sym(_fmt(body_bot))]),
+                             SList([Sym("end"), Sym(_fmt(body_right)), Sym(_fmt(body_top))]),
+                             SList([Sym("stroke"), SList([Sym("width"), Sym("0.254")]),
+                                    SList([Sym("type"), Sym("default")])]),
+                             SList([Sym("fill"), SList([Sym("type"), Sym("background")])])])])
+    unit_1_1 = SList([Sym("symbol"), QStr(symbol_name + "_1_1")] + pins_nodes)
+
+    ds = "https://www.st.com/resource/en/datasheet/%s.pdf" % (
+        re.sub(r"x$", "", ioc.user_name).lower() or ioc.user_name.lower())
+    tree = SList([
+        Sym("symbol"), QStr(symbol_name),
+        SList([Sym("exclude_from_sim"), Sym("no")]),
+        SList([Sym("in_bom"), Sym("yes")]),
+        SList([Sym("on_board"), Sym("yes")]),
+        SList([Sym("in_pos_files"), Sym("yes")]),
+        SList([Sym("duplicate_pin_numbers_are_jumpers"), Sym("no")]),
+        _prop_node("Reference", "U", body_left, body_top + 2.54, hide=False),
+        _prop_node("Value", symbol_name, body_right, body_top + 2.54, hide=False),
+        _prop_node("Footprint", "", body_left, body_bot),
+        _prop_node("Datasheet", ds, body_left, body_bot),
+        _prop_node("Description",
+                   "%s (%s), synthesised from CubeMX - no official KiCad symbol"
+                   % (ioc.user_name, ioc.package), body_left, body_bot),
+        unit_0_1, unit_1_1,
+    ])
+
+    sym = KicadSymbol(
+        lib_path=Path("."), lib_version="20251024",
+        lib_generator="ioc2kicad", lib_generator_version="",
+        name=symbol_name, source_name="(synthesised from CubeMX)", tree=tree,
+    )
+    sym.units = [unit_0_1, unit_1_1]
+    sym.pins = _collect_pins(tree)
+    return sym
+
+
 def convert(args) -> int:
     ioc_path = Path(args.ioc).resolve()
     if not ioc_path.is_file():
@@ -836,16 +1076,23 @@ def convert(args) -> int:
     db = McuDb.load(xml_path)
     print("[2/6] 器件库      : %s  (%d 个封装引脚)" % (xml_path.name, len(db.by_position)))
 
-    # ---- 3. KiCad 符号库 ----
-    lib_path = locate_kicad_lib(ioc.family, args.lib)
+    # ---- 3. 符号来源 ----
     # 工程名可能带中文 / 被 CubeMX 转义，符号名和文件名都要安全化
     proj = safe_name(ioc.project_name or ioc_path.stem, "CubeMX")
     new_symbol_name = (safe_name(args.symbol_name) if args.symbol_name
                        else "%s_%s" % (safe_name(ioc.user_name), proj))
-    sym = load_kicad_symbol(lib_path, ioc.user_name, new_symbol_name)
-    print("[3/6] KiCad 符号库: %s" % lib_path.name)
-    print("      基线符号    : %s  → 生成 %s" % (sym.source_name, sym.name))
-    print("      引脚数      : %d" % len(sym.pins))
+    if args.from_scratch:
+        lib_path = Path("(不依赖官方库)")
+        sym = build_symbol_from_scratch(db, ioc, _resolve_options(args), new_symbol_name)
+        print("[3/6] 符号来源      : from-scratch（从 CubeMX 数据合成，不用官方符号）")
+        print("      生成符号    : %s" % sym.name)
+        print("      引脚数      : %d" % len(sym.pins))
+    else:
+        lib_path = locate_kicad_lib(ioc.family, args.lib)
+        sym = load_kicad_symbol(lib_path, ioc.user_name, new_symbol_name)
+        print("[3/6] KiCad 符号库: %s" % lib_path.name)
+        print("      基线符号    : %s  → 生成 %s" % (sym.source_name, sym.name))
+        print("      引脚数      : %d" % len(sym.pins))
 
     # ---- 4. 三方合并 ----
     assignments = ioc.pin_assignments()
@@ -873,7 +1120,7 @@ def convert(args) -> int:
             warnings.append("引脚 %s 在 CubeMX 器件库里没有对应 Position" % number)
             continue
 
-        assign = assignments.get(dbpin.name, {})
+        assign = lookup_assignment(assignments, dbpin.name)
         if not assign:
             continue
 
@@ -882,7 +1129,7 @@ def convert(args) -> int:
         label = assign.get("label", "")
 
         # ---- 引脚名 ----
-        pin_label = dbpin.name
+        pin_label = dbpin.display_name or dbpin.name
         if opts["strip_pin_suffix"] and "-" in pin_label:
             # PA0-WKUP → PA0，PD0-OSC_IN → PD0（CubeMX 把复用功能写进了引脚名）
             pin_label = pin_label.split("-")[0]
@@ -1788,6 +2035,8 @@ def main(argv=None) -> int:
                     help="忽略库里记录的 CubeMX_Options，全部改用命令行/默认值")
     ap.add_argument("--force", action="store_true",
                     help="update 模式下跳过器件一致性校验")
+    ap.add_argument("--from-scratch", action="store_true",
+                    help="官方库里没有该型号时，直接从 CubeMX 数据合成符号（不用官方基线几何）")
     ap.add_argument("--pick", action="store_true",
                     help="来源 .ioc 路径失效时，列出附近候选并交互选择（不会自动选）")
     ap.add_argument("--preview", action="store_true",
