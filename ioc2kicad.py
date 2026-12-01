@@ -1856,6 +1856,29 @@ def _find_nearby_iocs(proj: Path, hint: str = "", limit: int = 20) -> list[Path]
     return seen[:limit]
 
 
+def expand_library_entries(entries):
+    """库表条目指向目录时（常见误配）展开成目录里的 .kicad_sym。
+
+    KiCad 的符号库条目必须指向文件；写成目录的话 KiCad 自己也加载不了，
+    这里顺带给出明确提示，而不是只报"找不到符号库"。
+    返回 [(库名, 路径, 提示或空串), ...]
+    """
+    out = []
+    for name, path in entries:
+        if path.is_file():
+            out.append((name, path, ""))
+        elif path.is_dir():
+            found = sorted(q for q in path.glob("*.kicad_sym") if q.is_file())
+            if found:
+                for q in found:
+                    out.append((name, q, "库表条目指向目录，已解析为 %s" % q.name))
+            else:
+                out.append((name, path, "库表条目指向目录，且目录里没有 .kicad_sym"))
+        else:
+            out.append((name, path, "库表条目指向的路径不存在"))
+    return out
+
+
 def update_project(args) -> int:
     """在已存在的 KiCad 工程里就地更新符号库（文件名/库名/符号名保持不变）。"""
     proj = Path(args.update_project).resolve()
@@ -1869,7 +1892,9 @@ def update_project(args) -> int:
         raise SystemExit("这个工程里没有可用的 sym-lib-table 条目")
 
     candidates = []
-    for name, libfile in entries:
+    for name, libfile, note in expand_library_entries(entries):
+        if note:
+            print("      注意: %s -> %s" % (name, note))
         if not libfile.is_file():
             continue
         fp = symbol_fingerprint(libfile.read_text(encoding="utf-8-sig", errors="replace"))
@@ -1882,7 +1907,10 @@ def update_project(args) -> int:
         candidates = [c for c in candidates if c[0] == args.lib_name]
     ours = [c for c in candidates if c[3]]
     if not ours:
-        listing = "\n".join("  %-22s %s" % (n, f) for n, f in entries) or "  （sym-lib-table 为空）"
+        listing = "\n".join(
+            "  %-22s %s%s" % (n, f, ("   [%s]" % note) if note else "")
+            for n, f, note in expand_library_entries(entries)
+        ) or "  （sym-lib-table 为空）"
         if args.lib_name:
             raise SystemExit(
                 "库 '%s' 里没有由本工具生成的符号（没有任何 CubeMX_ 属性）。\n"
