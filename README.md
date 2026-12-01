@@ -100,6 +100,7 @@ git clone https://github.com/Aquesnail/ioc2kicad_sym_plugin.git `
 |---|---|
 | `converter` | 留空 = 用本目录自带的 `ioc2kicad.py`。指向别处可换成你自己的引擎副本（开发用） |
 | `project` | KiCad 工程目录（含 `.kicad_pro` 的那一层）。**留空则走 IPC 自动取当前工程** |
+| `ioc` | **换绑用**：覆盖符号里记录的来源 `.ioc`。留空 = 用库里的 `CubeMX_Source` |
 | `targets` | 要同步的符号列表，见下。留空 = 自动识别唯一那个由本工具生成的库 |
 | `extra_args` | 每个目标都会附加的引擎参数，例如 `["--dry-run"]`、`["--strip-pin-suffix"]` |
 
@@ -140,6 +141,22 @@ git clone https://github.com/Aquesnail/ioc2kicad_sym_plugin.git `
 
 > `settings.json` 可能含本机专用路径，所以它在 `.gitignore` 里，不会被提交。
 > 配置里的路径支持 `%ENVVAR%` 展开和 `~`。
+
+### 更换符号绑定的 `.ioc`
+
+符号把自己是从哪份 `.ioc` 生成的记在属性 `CubeMX_Source` 里（绝对路径）。搬家/改名后要换绑，
+三种方式任选：
+
+| 方式 | 做法 | 适用 |
+|---|---|---|
+| **插件（最省事）** | 在插件目录的 `settings.json` 里写一行 `"ioc": "新路径"`，然后点一次插件按钮 | 平时都用按钮的人 |
+| **命令行** | `python ioc2kicad.py --update-project "<工程>" --ioc "<新路径>"` | 一次性操作 |
+| **交互选择** | 上面那条加 `--pick`：路径失效时会列出附近找到的 `.ioc`，输入序号即可 | 不想翻路径 |
+
+换绑成功后新路径会**写回**符号属性，之后就不用再指定了。
+
+> 路径失效时工具会**列出**附近找到的 `.ioc`（以及可直接复制的命令），但**绝不自动选**——
+> 猜错来源会用另一个 CubeMX 工程静默重写符号。
 
 ## 前提条件
 

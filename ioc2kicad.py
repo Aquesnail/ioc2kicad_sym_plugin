@@ -234,7 +234,7 @@ class IocProject:
     @classmethod
     def load(cls, path: Path) -> "IocProject":
         entries: dict[str, str] = {}
-        with path.open("r", encoding="utf-8", errors="replace") as f:
+        with path.open("r", encoding="utf-8-sig", errors="replace") as f:
             for line in f:
                 line = line.rstrip("\r\n")
                 if not line or line.startswith("#") or "=" not in line:
@@ -817,6 +817,11 @@ def convert(args) -> int:
     ioc = IocProject.load(ioc_path)
     if not ioc.mcu_name:
         raise SystemExit(".ioc 里没有 Mcu.Name，无法确定器件")
+    if not ioc.family:
+        raise SystemExit(
+            ".ioc 里没有 Mcu.Family（或第一行被 UTF-8 BOM 污染）。\n"
+            "无法据此定位 KiCad 的 MCU_ST_<家族>.kicad_sym。\n"
+            "请确认这是 CubeMX 正常生成的 .ioc，或用 --lib 直接指定符号库。")
     print("[1/6] CubeMX 工程 : %s" % ioc_path.name)
     print("      器件        : %s  (UserName=%s)" % (ioc.mcu_name, ioc.user_name))
     print("      封装/家族   : %s / %s" % (ioc.package, ioc.family))
@@ -974,13 +979,17 @@ def convert(args) -> int:
          ('\t(generator_version "%s")\n' % sym.lib_generator_version)
          if sym.lib_generator_version else "")
     body = render_sexpr(sym.tree, indent=1)
-    text = header + body + "\n)\n"
 
-    # ---- 与已有库比对：变更摘要 + 幂等 ----
+    existing = None
+    if lib_out.is_file():
+        existing = lib_out.read_text(encoding="utf-8-sig", errors="replace")
+    text = _compose_library(existing, sym.name, body, header)
+
+    # ---- 与已有库比对：变更摘要 + 幂等（只比我们那个符号）----
     old_fp = getattr(args, "diff_only_old", None)
-    if old_fp is None and lib_out.is_file():
-        old_fp = symbol_fingerprint(lib_out.read_text(encoding="utf-8-sig", errors="replace"))
-    new_fp = symbol_fingerprint(text)
+    if old_fp is None and existing is not None:
+        old_fp = symbol_fingerprint(existing, sym.name)
+    new_fp = symbol_fingerprint(text, sym.name)
     if old_fp is not None and new_fp is not None:
         d = diff_fingerprints(old_fp, new_fp)
         if d["changed"]:
@@ -1397,8 +1406,13 @@ def read_lib_table(table_path: Path, project_dir: Path) -> list[tuple[str, Path]
     return out
 
 
-def symbol_fingerprint(lib_text: str) -> dict | None:
-    """把一个符号库文件压成可比对的指纹：符号名 / 备注属性 / 每个引脚的名称+类型+复用功能 / 符号体尺寸。"""
+def symbol_fingerprint(lib_text: str, symbol_name: str | None = None) -> dict | None:
+    """把一个符号库文件里的**某一个**符号压成可比对的指纹。
+
+    一个库里可以有多个符号（用户会在同一个库里加自己的器件），所以不能假定
+    只有第一个。指定 symbol_name 时按名取；不指定时优先挑带 CubeMX_ 属性的
+    那个（也就是本工具生成的），都没有才退回第一个。
+    """
     try:
         tree = parse_sexpr(lib_text)
     except Exception:
@@ -1406,7 +1420,25 @@ def symbol_fingerprint(lib_text: str) -> dict | None:
     syms = children(tree, "symbol")
     if not syms:
         return None
-    s = syms[0]
+
+    s = None
+    if symbol_name is not None:
+        for c in syms:
+            if str(c[1]) == symbol_name:
+                s = c
+                break
+        if s is None:
+            return None
+    else:
+        for c in syms:
+            for pr in children(c, "property"):
+                if len(pr) > 2 and str(pr[1]).startswith("CubeMX_"):
+                    s = c
+                    break
+            if s is not None:
+                break
+        if s is None:
+            s = syms[0]
     props = {}
     for p in children(s, "property"):
         if len(p) > 2:
@@ -1431,6 +1463,35 @@ def symbol_fingerprint(lib_text: str) -> dict | None:
         if st is not None and en is not None:
             geom = (tuple(str(x) for x in st[1:]), tuple(str(x) for x in en[1:]))
     return {"name": str(s[1]), "props": props, "pins": pins, "geom": geom}
+
+
+def _compose_library(existing: str | None, symbol_name: str,
+                     new_block: str, header: str) -> str:
+    """把新符号并进已有库文件：同名符号**原地替换**，其余符号与排版原样保留。
+
+    早期版本直接整文件覆盖，会把用户在同一个库里手工加的器件一起抹掉。
+    """
+    if not existing:
+        return header + new_block + "\n)\n"
+
+    blk = find_symbol_block(existing, symbol_name)
+    if blk is not None:
+        i = existing.index(blk)
+        # 连同这一行原有的缩进一起替换掉：new_block 自带一层 tab 缩进，
+        # 若不把前面的空白吃掉，结果会多出一个 tab（排版错乱）。
+        j = i
+        while j > 0 and existing[j - 1] in " \t":
+            j -= 1
+        return existing[:j] + new_block + existing[i + len(blk):]
+
+    # 库里没有同名符号：追加到最外层右括号之前
+    idx = existing.rstrip().rfind(")")
+    if idx < 0:
+        return header + new_block + "\n)\n"
+    head = existing[:idx]
+    if not head.endswith("\n"):
+        head += "\n"
+    return head + new_block + "\n" + existing[idx:]
 
 
 def diff_fingerprints(old: dict, new: dict) -> dict:
@@ -1494,6 +1555,38 @@ def print_diff(d: dict, limit: int = 15) -> None:
     show("引脚删除", d["removed"], lambda r: "脚%s" % r)
     show("溯源属性变更", d.get("props", []),
          lambda r: "%s: %s → %s" % (r[0], r[1], r[2]))
+
+
+def _find_nearby_iocs(proj: Path, hint: str = "", limit: int = 20) -> list[Path]:
+    """在工程附近有限层数内列出候选 .ioc。
+
+    只用于"列给人挑"，绝不自动采用 —— 猜错来源会静默用另一个 CubeMX 工程
+    重写符号，比直接报错危险得多。
+    """
+    seen: list[Path] = []
+    bases = [proj, proj.parent, proj.parent.parent]
+    if hint:
+        try:
+            h = Path(hint)
+            bases += [h.parent, h.parent.parent]
+        except (OSError, ValueError):
+            pass
+    for base in bases:
+        for pat in ("*.ioc", "*/*.ioc", "*/*/*.ioc"):
+            try:
+                found = sorted(base.glob(pat))
+            except (OSError, ValueError):
+                continue
+            for cand in found:
+                try:
+                    rp = cand.resolve()
+                except OSError:
+                    continue
+                if rp not in seen:
+                    seen.append(rp)
+            if len(seen) >= limit:
+                return seen[:limit]
+    return seen[:limit]
 
 
 def update_project(args) -> int:
@@ -1560,29 +1653,55 @@ def update_project(args) -> int:
     recorded_name = (old_fp["props"].get("CubeMX_File")
                      or old_fp["props"].get("CubeMX_Project", ""))
 
+    def _choose(candidates, why):
+        """列出候选供人挑；带 --pick 时交互选择。绝不自动选。"""
+        lines = [why, ""]
+        for i, c in enumerate(candidates, 1):
+            lines.append("  %2d) %s" % (i, c))
+        lines.append("")
+        lines.append("选定后用这条命令换绑（成功后新路径会写回符号属性，以后不用再指定）：")
+        for c in candidates:
+            lines.append('  python ioc2kicad.py --update-project "%s" --ioc "%s"' % (proj, c))
+        text = "\n".join(lines)
+        if not getattr(args, "pick", False):
+            raise SystemExit(text)
+        print(text)
+        while True:
+            try:
+                raw = input("\n输入序号选择（直接回车取消）: ").strip()
+            except EOFError:
+                raise SystemExit("没有可交互的输入，已取消")
+            if not raw:
+                raise SystemExit("已取消")
+            if raw.isdigit() and 1 <= int(raw) <= len(candidates):
+                return candidates[int(raw) - 1]
+            print("请输入 1 ~ %d 之间的序号" % len(candidates))
+
     if args.ioc:
         ioc_path = Path(args.ioc).resolve()
         if not ioc_path.is_file():
-            raise SystemExit("--ioc 指定的文件不存在:\n    %s" % ioc_path)
-    elif recorded_src:
-        cand = Path(recorded_src)
-        if not cand.is_file():
-            raise SystemExit(
-                "符号库里记录的来源 .ioc 已经不在了:\n"
-                "    %s\n"
-                "工程可能被改名或移动过。请明确告诉我在哪，我不会自己去猜:\n\n"
-                "    python ioc2kicad.py --update-project \"%s\" --ioc \"<新的 .ioc 路径>\"\n\n"
-                "指定一次成功后，新路径会记进库里，以后就不用再指定了。"
-                % (recorded_src, proj))
-        ioc_path = cand.resolve()
+            near = _find_nearby_iocs(proj, args.ioc)
+            if not near:
+                raise SystemExit("--ioc 指定的文件不存在:\n    %s" % ioc_path)
+            ioc_path = _choose(near, "--ioc 指定的文件不存在：\n    %s" % ioc_path)
+    elif recorded_src and Path(recorded_src).is_file():
+        ioc_path = Path(recorded_src).resolve()
     else:
-        raise SystemExit(
-            "这个符号库没有记录来源 .ioc（本工具早期版本生成的），无法判断该用哪个工程。\n"
-            "请指定一次:\n\n"
-            "    python ioc2kicad.py --update-project \"%s\" --ioc \"<CubeMX 工程 .ioc 路径>\"\n%s"
-            % (proj,
-               ("\n（库里记录的工程文件名是 %s，仅供参考）" % recorded_name)
-               if recorded_name else ""))
+        if recorded_src:
+            why = ("符号库里记录的来源 .ioc 已经不在了:\n    %s\n"
+                   "工程可能被改名或移动过。" % recorded_src)
+        else:
+            why = ("这个符号库没有记录来源 .ioc（本工具早期版本生成的），"
+                   "无法判断该用哪个工程。")
+            if recorded_name:
+                why += "\n（库里记录的工程文件名是 %s，仅供参考）" % recorded_name
+        near = _find_nearby_iocs(proj, recorded_src)
+        if not near:
+            raise SystemExit(
+                why + "\n\n附近也没找到 .ioc，请明确指定：\n"
+                '    python ioc2kicad.py --update-project "%s" --ioc "<新的 .ioc 路径>"'
+                % proj)
+        ioc_path = _choose(near, why + "\n\n附近找到这些 .ioc（不会自动选，请你指定）：")
 
     # 器件校验：防止拿另一个型号的 .ioc 把符号覆盖掉
     recorded_dev = old_fp["props"].get("CubeMX_Device", "")
@@ -1661,6 +1780,8 @@ def main(argv=None) -> int:
                     help="忽略库里记录的 CubeMX_Options，全部改用命令行/默认值")
     ap.add_argument("--force", action="store_true",
                     help="update 模式下跳过器件一致性校验")
+    ap.add_argument("--pick", action="store_true",
+                    help="来源 .ioc 路径失效时，列出附近候选并交互选择（不会自动选）")
     ap.add_argument("--preview", action="store_true",
                     help="生成后用 kicad-cli 导出 SVG 并截图 PNG，便于目视校验")
     ap.add_argument("--preview-width", type=int, default=1240, help="预览图宽度（像素）")

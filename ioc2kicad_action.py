@@ -136,8 +136,18 @@ def build_targets(settings: dict) -> list[dict]:
 
     raw_targets = settings.get("targets") or []
     if not raw_targets:
-        # 一个工程一颗 MCU：库和 .ioc 都交给引擎自动识别
-        return [{"name": "(自动识别)", "argv": ["--update-project", str(proj)] + global_args}]
+        # 一个工程一颗 MCU：库交给引擎自动识别；
+        # 顶层 "ioc" 可覆盖符号里记录的来源（换绑就改这一行，不用命令行）
+        argv = ["--update-project", str(proj)]
+        default_ioc = settings.get("ioc")
+        if default_ioc:
+            ioc = _as_path(default_ioc)
+            if not ioc.is_file():
+                raise RuntimeError(
+                    "settings.json 里配置的 ioc 不存在：\n    %s" % ioc)
+            argv += ["--ioc", str(ioc)]
+            print("使用 settings.json 指定的 .ioc: %s" % ioc)
+        return [{"name": "(自动识别)", "argv": argv + global_args}]
 
     if not isinstance(raw_targets, list):
         raise RuntimeError("settings.json 的 \"targets\" 必须是数组")

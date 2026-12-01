@@ -11,8 +11,8 @@ KiCad 原有的 alternate functions。
 ## 快速开始
 
 ```powershell
-python ioc2kicad.py --ioc "<CubeMX工程>\<工程名>.ioc" `
-                    --out "<工程目录>\kicad" `
+python ioc2kicad.py --ioc "D:\3phase_inverter\Software\Software.ioc" `
+                    --out "D:\3phase_inverter\Software\kicad" `
                     --preview --power-as-power-in
 ```
 
@@ -31,7 +31,7 @@ python ioc2kicad.py --ioc "<CubeMX工程>\<工程名>.ioc" `
 所以原理图里已放置的实例的 `lib_id` 保持不变，KiCad 的"从库更新符号"才能对上号。
 
 ```powershell
-python ioc2kicad.py --update-project "<KiCad工程目录>"
+python ioc2kicad.py --update-project "D:\3phase_inverter\Hardware\G474VC_Core"
 ```
 
 它自己会：读 `sym-lib-table` 找到目标库 → 从库里的 `CubeMX_Source` 属性取 `.ioc`
@@ -119,6 +119,7 @@ KiCad 官方库     基线几何 / 引脚号 / alternate functions
 | `--no-backup` | update 模式不生成旧库备份 |
 | `--reset-options` | 忽略库里记录的 `CubeMX_Options`，改用命令行/默认值 |
 | `--force` | update 模式跳过器件一致性校验 |
+| `--pick` | 来源 `.ioc` 路径失效时，列出附近候选并交互选择（不会自动选） |
 
 ## 引脚命名
 

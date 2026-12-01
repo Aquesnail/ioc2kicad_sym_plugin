@@ -1,8 +1,10 @@
 {
-  "_comment": "复制为 settings.json 后生效。三个字段都可以不填：全不填 = 用 KiCad 当前工程 + 自动识别唯一那个由本工具生成的符号库。",
+  "_comment": "复制为 settings.json 后生效。所有字段都可省略：全不填 = 用 KiCad 当前工程 + 自动识别唯一那个由本工具生成的符号库。",
   "_project": "KiCad 工程目录（含 .kicad_pro 的那一层）。留空则通过 IPC 问 KiCad 当前工程。",
   "project": "",
-  "_targets": "一个工程里有多颗 MCU 时用。每项 = 要同步的一个符号；多 MCU 时 lib 必须填，否则引擎无法判断哪个库对应哪个 .ioc。",
+  "_ioc": "换绑用：只想改「符号绑定到哪份 .ioc」时，把新路径填这里，然后点一次插件按钮即可。留空 = 用符号里记录的 CubeMX_Source。",
+  "ioc": "",
+  "_targets": "一个工程里有多颗 MCU 时用。每项 = 要同步的一个符号；多 MCU 时 lib 必须填（否则引擎无法判断哪个库对应哪个 .ioc）。顶层 ioc 只对「无 targets」的自动模式生效。",
   "targets": [],
   "_targets_example": [
     {
