@@ -70,6 +70,10 @@ RESOURCES = {
 }
 TAGS = ["cubemx", "stm32", "symbol", "mcu"]
 
+# PCM 更新时会先删掉整个插件目录再解压，用户自己的 settings.json 会被一起删掉。
+# keep_on_update 里的正则命中的文件会被保留（PCM schema 支持）。
+KEEP_ON_UPDATE = ["settings\\.json"]
+
 
 def _check_payload(version: str) -> None:
     missing = [f for f in PLUGIN_FILES if not (REPO_ROOT / f).is_file()]
@@ -97,6 +101,7 @@ def build_zip(version: str) -> Path:
         "license": LICENSE,
         "resources": RESOURCES,
         "tags": TAGS,
+        "keep_on_update": KEEP_ON_UPDATE,
         # 包内元数据的 versions 只描述版本属性，不带下载地址/哈希
         "versions": [
             {
@@ -143,6 +148,7 @@ def write_packages(version: str, tag: str, zip_path: Path,
                 "license": LICENSE,
                 "resources": RESOURCES,
                 "tags": TAGS,
+                "keep_on_update": KEEP_ON_UPDATE,
                 "versions": [
                     {
                         "version": version,
@@ -154,6 +160,7 @@ def write_packages(version: str, tag: str, zip_path: Path,
                         "download_sha256": digest,
                         "download_size": download_size,
                         "install_size": install_size,
+                        "keep_on_update": KEEP_ON_UPDATE,
                     }
                 ],
             }
