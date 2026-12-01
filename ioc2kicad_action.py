@@ -267,6 +267,7 @@ def main() -> int:
     buf = io.StringIO()
     log("=== action start ===")
     results: list[tuple[str, int]] = []
+    failures: list[tuple[str, str]] = []   # (目标名, 失败原因) —— 弹窗里要置顶显示
     try:
         # stderr 也要收：argparse 的用法/错误信息和引擎的 SystemExit 说明都走 stderr
         with redirect_stdout(buf), redirect_stderr(buf):
@@ -291,12 +292,16 @@ def main() -> int:
                 except SystemExit as exc:      # 引擎用 SystemExit 报参数/环境错误
                     if isinstance(exc.code, int) or exc.code is None:
                         rc = exc.code or 0
+                        if rc:
+                            failures.append((t["name"], "退出码 %d" % rc))
                     else:
                         # SystemExit("多行说明") —— 这才是真正的失败原因，必须显示出来
                         print(exc.code)
+                        failures.append((t["name"], str(exc.code)))
                         rc = 1
-                except Exception:
+                except Exception as exc:
                     traceback.print_exc(file=buf)
+                    failures.append((t["name"], "%s: %s" % (type(exc).__name__, exc)))
                     rc = 1
                 results.append((t["name"], rc))
                 print()
@@ -328,7 +333,16 @@ def main() -> int:
     if want and _popup_allowed():
         title = ("CubeMX Symbol Updater — 失败" if failed
                  else "CubeMX Symbol Updater — 完成")
-        body = _dialog_text(text) + "\n\n日志: %s" % LOG_FILE
+        # 结论放最前面：原文里前半段是配置/参数之类的铺垫，问题往往在中间
+        head = []
+        if failures:
+            head.append("失败原因：")
+            for name, why in failures:
+                first = (why or "").strip().splitlines()
+                head.append("  ✗ %s：%s" % (name, first[0] if first else "未知错误"))
+            head.append("")
+        body = ("\n".join(head) + "—— 详细输出（末尾）——\n"
+                + _dialog_text(text) + "\n\n日志: %s" % LOG_FILE)
         log("弹窗: %s" % title)
         if not show_popup(title, body, error=failed):
             log("弹窗失败（无可用 GUI），已退回仅打印")
