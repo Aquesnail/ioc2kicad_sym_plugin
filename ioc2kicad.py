@@ -1226,11 +1226,21 @@ def convert(args) -> int:
     ) % (sym.lib_version, sym.lib_generator,
          ('\t(generator_version "%s")\n' % sym.lib_generator_version)
          if sym.lib_generator_version else "")
-    body = render_sexpr(sym.tree, indent=1)
-
     existing = None
     if lib_out.is_file():
         existing = lib_out.read_text(encoding="utf-8-sig", errors="replace")
+
+    # 封装：命令行显式给了就用它；否则沿用库里已有的。
+    # 合成符号的 Footprint 是空字符串，如果不沿用，每次更新都会把用户设好的封装清掉。
+    if getattr(args, "footprint", None):
+        set_property(sym.tree, "Footprint", args.footprint)
+    elif existing is not None:
+        prev = symbol_fingerprint(existing, sym.name)
+        prev_fp = (prev or {}).get("props", {}).get("Footprint", "")
+        if prev_fp:
+            set_property(sym.tree, "Footprint", prev_fp)
+
+    body = render_sexpr(sym.tree, indent=1)
     text = _compose_library(existing, sym.name, body, header)
 
     # ---- 与已有库比对：变更摘要 + 幂等（只比我们那个符号）----
@@ -1769,8 +1779,9 @@ def diff_fingerprints(old: dict, new: dict) -> dict:
     # 溯源属性变化（CubeMX_Source / CubeMX_Options 等）也要算作变更，
     # 否则新属性永远写不进已有库。
     prop_changes = []
+    _TRACKED = ("Footprint", "Datasheet", "Description")
     for k in sorted(set(old["props"]) | set(new["props"])):
-        if not k.startswith("CubeMX_"):
+        if not (k.startswith("CubeMX_") or k in _TRACKED):
             continue
         if old["props"].get(k) != new["props"].get(k):
             prop_changes.append((k, old["props"].get(k), new["props"].get(k)))
@@ -2044,6 +2055,8 @@ def main(argv=None) -> int:
                     help="忽略库里记录的 CubeMX_Options，全部改用命令行/默认值")
     ap.add_argument("--force", action="store_true",
                     help="update 模式下跳过器件一致性校验")
+    ap.add_argument("--footprint", default=None,
+                    help="写入符号的封装，如 lcsc_footprints:xxx；不给则沿用库里已有的")
     ap.add_argument("--from-scratch", action="store_true",
                     help="官方库里没有该型号时，直接从 CubeMX 数据合成符号（不用官方基线几何）")
     ap.add_argument("--pick", action="store_true",
